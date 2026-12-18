@@ -10,7 +10,7 @@ on:
         description: Días de listados a reconsultar
         type: choice
         options: ["1", "3", "7", "14"]
-        default: "1"
+        default: "3"
 
 permissions:
   contents: read
@@ -32,7 +32,8 @@ jobs:
       SYNC_CONCURRENCY: "2"
       SYNC_REQUEST_INTERVAL_MS: "1000"
       SYNC_REQUEST_TIMEOUT_MS: "10000"
-      SYNC_RETRY_ATTEMPTS: "3"
+      # Un reintento inmediato; luego el cooldown persistente reprograma el código.
+      SYNC_RETRY_ATTEMPTS: "1"
       SYNC_DETAIL_REFRESH_HOURS: "12"
       DATA_RETENTION_DAYS: "30"
     steps:
@@ -44,4 +45,4 @@ jobs:
       - run: npm ci
       - name: Sincronizar licitaciones
         shell: bash
-        run: npm run sync -- --days "${{ inputs.days || '1' }}"
+        run: npm run sync -- --days "${{ inputs.days || '3' }}"

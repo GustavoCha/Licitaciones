@@ -53,7 +53,7 @@ El procedimiento detallado, incluidos GitHub Secrets y Vercel, está en [SETUP.m
 | `npm test` | Pruebas unitarias con Vitest |
 | `npm run test:e2e` | Pruebas E2E con Playwright |
 | `npm run sync:initial` | Carga inicial de 7 días |
-| `npm run sync -- --days=1` | Sincronización incremental |
+| `npm run sync -- --days=3` | Sincronización incremental |
 | `npm run sync -- --resume=<run-id>` | Reanuda los códigos pendientes de un checkpoint |
 | `npm run check` | Lint, tipos, unitarias y build |
 
@@ -80,7 +80,7 @@ API Mercado Público ── listado por fecha ──► códigos deduplicados
                 Next.js Server Components
 ```
 
-La fecha pública se toma exclusivamente de `Fechas.FechaPublicacion` del detalle. `FechaCreacion` de la respuesta no se utiliza como publicación. La ejecución horaria consulta el listado del día y enriquece sólo registros nuevos, pendientes o vencidos; los errores repetidos usan espera exponencial hasta 24 horas.
+La fecha pública se toma exclusivamente de `Fechas.FechaPublicacion` del detalle. `FechaCreacion` de la respuesta no se utiliza como publicación. La ejecución horaria consulta una ventana móvil de tres días y enriquece sólo registros nuevos, pendientes o vencidos; los errores repetidos usan espera exponencial hasta 24 horas.
 
 ## Seguridad
 

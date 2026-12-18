@@ -97,11 +97,11 @@ En el repositorio, abre **Settings → Secrets and variables → Actions** y cre
 
 No necesitas guardar la publishable key para el workflow de datos.
 
-`data-sync.yml` se ejecuta en el minuto 17 de cada hora y normalmente reconsulta sólo el día actual. Tiene un presupuesto máximo de 300 solicitudes por ejecución (7.200 al día como techo teórico), aunque el consumo normal es menor porque el detalle se solicita sólo para registros nuevos, pendientes o con al menos 12 horas desde su último enriquecimiento. También admite ejecución manual con 1, 3, 7 o 14 días.
+`data-sync.yml` se ejecuta en el minuto 17 de cada hora y reconsulta una ventana móvil de tres días para no perder pendientes al cambiar de fecha. Tiene un presupuesto máximo de 300 solicitudes por ejecución (7.200 al día como techo teórico), aunque el consumo normal es menor porque el detalle se solicita sólo para registros nuevos, pendientes o con al menos 12 horas desde su último enriquecimiento. También admite ejecución manual con 1, 3, 7 o 14 días. Cada solicitud fallida tiene un solo reintento inmediato; después se reprograma con espera persistente.
 
-Antes de habilitar el cron, ejecuta **Data sync → Run workflow → 1** y confirma:
+Antes de habilitar el cron, ejecuta **Data sync → Run workflow → 3** y confirma:
 
-- estado `success` en `sync_runs`;
+- estado `success`, o `partial` cuando el presupuesto deja pendientes para la hora siguiente;
 - `api_requests <= 300`;
 - registros con `published_at` real;
 - categorías e ítems en licitaciones enriquecidas.
