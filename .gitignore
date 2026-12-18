@@ -1,0 +1,24 @@
+# dependencies
+/node_modules
+
+# Next.js and test output
+/.next
+/out
+/coverage
+/playwright-report
+/test-results
+*.tsbuildinfo
+
+# environment and secrets
+.env
+.env.*
+!.env.example
+
+# local tooling
+*.log
+.vercel
+.DS_Store
+Thumbs.db
+
+# design inspection output (local only)
+.taste-skill/
