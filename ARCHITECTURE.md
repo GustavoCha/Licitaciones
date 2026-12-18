@@ -6,7 +6,7 @@
 2. **Publicación significa `Fechas.FechaPublicacion`.** La fecha de creación de la respuesta es sólo metadato de consulta.
 3. **Los fallos parciales no invalidan datos sanos.** Cada detalle se ingresa de forma transaccional y `sync_runs` distingue éxito, parcial y fallo.
 4. **La clasificación es trazable.** Cada rubro deriva de una regla de prefijo UNSPSC y conserva el código coincidente.
-5. **Los secretos tienen un solo ámbito.** Ticket y Service Role viven únicamente en el proceso ETL.
+5. **Los secretos tienen un solo ámbito.** El ticket y la Secret Key viven únicamente en el proceso ETL.
 
 ## Componentes
 
@@ -69,7 +69,7 @@ Las relaciones dependientes usan `ON DELETE CASCADE`, de modo que la retención 
 
 ## Seguridad y RLS
 
-Las tablas públicas autorizadas permiten `SELECT` a `anon` y `authenticated`. No existe política de `INSERT`, `UPDATE` o `DELETE` para esos roles. `sync_runs` no tiene lectura directa pública. `service_role` realiza la ingesta y omite RLS en el backend.
+Las tablas públicas autorizadas permiten `SELECT` a `anon` y `authenticated`. No existe política de `INSERT`, `UPDATE` o `DELETE` para esos roles. `sync_runs` no tiene lectura directa pública. La Secret Key opera con el rol `service_role` para la ingesta y omite RLS en el backend.
 
 No se persisten nombres, correos, teléfonos ni RUT de personas responsables aunque la API histórica los documente, porque no son necesarios para el producto.
 

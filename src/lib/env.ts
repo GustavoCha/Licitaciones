@@ -4,8 +4,8 @@ const optionalUrl = z.string().url().optional().or(z.literal(""));
 
 const schema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: optionalUrl,
-  NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().optional(),
-  SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().optional(),
+  SUPABASE_SECRET_KEY: z.string().optional(),
   MERCADO_PUBLICO_TICKET: z.string().optional(),
   DEMO_MODE: z.enum(["true", "false"]).optional().default("false"),
   SITE_URL: optionalUrl,
@@ -31,22 +31,22 @@ export function getEnv(): AppEnv {
 }
 
 export function hasPublicDatabaseConfig(env = getEnv()): boolean {
-  return Boolean(env.NEXT_PUBLIC_SUPABASE_URL && env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+  return Boolean(env.NEXT_PUBLIC_SUPABASE_URL && env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY);
 }
 
 export function assertSyncEnv(env = getEnv()): AppEnv & {
   NEXT_PUBLIC_SUPABASE_URL: string;
-  SUPABASE_SERVICE_ROLE_KEY: string;
+  SUPABASE_SECRET_KEY: string;
   MERCADO_PUBLICO_TICKET: string;
 } {
-  if (!env.NEXT_PUBLIC_SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY || !env.MERCADO_PUBLICO_TICKET) {
+  if (!env.NEXT_PUBLIC_SUPABASE_URL || !env.SUPABASE_SECRET_KEY || !env.MERCADO_PUBLICO_TICKET) {
     throw new Error(
-      "Faltan NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY o MERCADO_PUBLICO_TICKET.",
+      "Faltan NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SECRET_KEY o MERCADO_PUBLICO_TICKET.",
     );
   }
   return env as AppEnv & {
     NEXT_PUBLIC_SUPABASE_URL: string;
-    SUPABASE_SERVICE_ROLE_KEY: string;
+    SUPABASE_SECRET_KEY: string;
     MERCADO_PUBLICO_TICKET: string;
   };
 }

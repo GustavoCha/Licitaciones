@@ -22,11 +22,11 @@ ChileCompra entrega un ticket por persona y limita el uso normal a 10.000 solici
 
 1. Crea un proyecto y anota:
    - Project URL;
-   - anon/public key;
-   - service role key.
+   - publishable key;
+   - secret key.
 2. Abre **SQL Editor** y ejecuta `supabase/migrations/202612180001_initial_schema.sql`.
 3. Revisa que las tablas tengan RLS habilitado.
-4. En **Settings → API**, confirma que la anon key no puede insertar en `tenders`.
+4. En **Settings → API Keys**, confirma que la publishable key no puede insertar en `tenders`.
 
 También puedes usar Supabase CLI:
 
@@ -45,14 +45,14 @@ Completa:
 
 ```dotenv
 NEXT_PUBLIC_SUPABASE_URL=https://tu-proyecto.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=...
-SUPABASE_SERVICE_ROLE_KEY=...
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+SUPABASE_SECRET_KEY=sb_secret_...
 MERCADO_PUBLICO_TICKET=...
 DEMO_MODE=false
 SITE_URL=http://localhost:3000
 ```
 
-El frontend necesita sólo URL + anon key. El script de sincronización necesita además Service Role + ticket.
+El frontend necesita sólo URL + publishable key. El script de sincronización necesita además secret key + ticket.
 
 ## Carga inicial
 
@@ -92,10 +92,10 @@ En el repositorio, abre **Settings → Secrets and variables → Actions** y cre
 | Secret | Valor |
 | --- | --- |
 | `SUPABASE_URL` | URL del proyecto Supabase |
-| `SUPABASE_SERVICE_ROLE_KEY` | Service Role Key |
+| `SUPABASE_SECRET_KEY` | Secret Key |
 | `MERCADO_PUBLICO_TICKET` | Ticket de ChileCompra |
 
-No necesitas guardar la anon key para el workflow de datos.
+No necesitas guardar la publishable key para el workflow de datos.
 
 `data-sync.yml` se ejecuta a las 03:20 UTC, horario que cae dentro de 22:00–07:00 en Chile continental durante todo el año. También admite ejecución manual con 3, 7 o 14 días de reconsulta.
 
@@ -113,10 +113,10 @@ Antes de habilitar el cron, ejecuta **Data sync → Run workflow → 7** y confi
 3. Vercel detectará Next.js. No cambies el Build Command (`next build`).
 4. Configura sólo estas variables para Production/Preview:
    - `NEXT_PUBLIC_SUPABASE_URL`;
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`;
+   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`;
    - `SITE_URL=https://tu-dominio`;
    - `DEMO_MODE=false`.
-5. No agregues `MERCADO_PUBLICO_TICKET` ni `SUPABASE_SERVICE_ROLE_KEY` a Vercel: la web no los necesita.
+5. No agregues `MERCADO_PUBLICO_TICKET` ni `SUPABASE_SECRET_KEY` a Vercel: la web no los necesita.
 6. Despliega y visita `/api/health`.
 7. Actualiza `SITE_URL` al dominio definitivo y vuelve a desplegar para canonical, Open Graph, robots y sitemap.
 
@@ -129,5 +129,5 @@ Antes de habilitar el cron, ejecuta **Data sync → Run workflow → 7** y confi
 - **HTTP 429:** reduce concurrencia, aumenta `SYNC_REQUEST_INTERVAL_MS` y reanuda al día siguiente.
 - **Detalle sin publicación:** queda pendiente; no se muestra públicamente hasta obtener `Fechas.FechaPublicacion`.
 - **Métricas en cero:** confirma migración, carga y `DEMO_MODE=false`.
-- **Error de RLS:** verifica que la migración completa se ejecutó y que Vercel usa la anon key, no una clave administrativa.
+- **Error de RLS:** verifica que la migración completa se ejecutó y que Vercel usa la publishable key, no una clave administrativa.
 - **Workflow parcial:** abre el `checkpoint` del run y usa `--resume` localmente o vuelve a ejecutar la ventana reciente.

@@ -84,8 +84,8 @@ La fecha pública se toma exclusivamente de `Fechas.FechaPublicacion` del detall
 
 ## Seguridad
 
-- El ticket de ChileCompra y la Service Role Key sólo existen en `.env.local` o GitHub Secrets.
-- El navegador recibe únicamente la URL y la anon key de Supabase; RLS permite lectura y bloquea escritura.
+- El ticket de ChileCompra y la clave secreta de Supabase sólo existen en `.env.local` o GitHub Secrets.
+- El navegador recibe únicamente la URL y la clave publicable de Supabase; RLS permite lectura y bloquea escritura.
 - Las consultas públicas usan RPC sin SQL dinámico y límites de página.
 - React escapa la salida y el pipeline elimina HTML, scripts y caracteres de control.
 - La aplicación incorpora CSP, `X-Frame-Options`, `nosniff`, política de referer y Permissions Policy.
