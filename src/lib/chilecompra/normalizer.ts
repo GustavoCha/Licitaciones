@@ -196,16 +196,23 @@ export function normalizeDetail(value: unknown): NormalizedTender | null {
   const amount = visibleAmount === 0 ? null : toNumber(raw.MontoEstimado);
   const currencyText = sanitizeText(raw.Moneda, 10)?.toUpperCase() ?? null;
   const currency = currencyText && /^[A-Z]{3}$/.test(currencyText) ? currencyText : null;
-  const items: NormalizedItem[] = (raw.Items?.Listado ?? []).map((item, index) => ({
-    external_item_code: sanitizeText(item.Correlativo, 100) ?? String(index + 1),
-    product_code: normalizeCode(item.CodigoProducto),
-    category_code: normalizeCode(item.CodigoCategoria) ?? normalizeCode(item.CodigoProducto),
-    category_name: sanitizeText(item.Categoria, 1000),
-    product_name: sanitizeText(item.NombreProducto, 1000) ?? "Producto o servicio sin nombre",
-    description: sanitizeText(item.Descripcion, 5000),
-    quantity: toNumber(item.Cantidad),
-    unit_of_measure: sanitizeText(item.UnidadMedida, 200),
-  }));
+  const seenItemCodes = new Set<string>();
+  const items: NormalizedItem[] = (raw.Items?.Listado ?? [])
+    .map((item, index) => ({
+      external_item_code: sanitizeText(item.Correlativo, 100) ?? String(index + 1),
+      product_code: normalizeCode(item.CodigoProducto),
+      category_code: normalizeCode(item.CodigoCategoria) ?? normalizeCode(item.CodigoProducto),
+      category_name: sanitizeText(item.Categoria, 1000),
+      product_name: sanitizeText(item.NombreProducto, 1000) ?? "Producto o servicio sin nombre",
+      description: sanitizeText(item.Descripcion, 5000),
+      quantity: toNumber(item.Cantidad),
+      unit_of_measure: sanitizeText(item.UnidadMedida, 200),
+    }))
+    .filter((item) => {
+      if (!item.external_item_code || seenItemCodes.has(item.external_item_code)) return false;
+      seenItemCodes.add(item.external_item_code);
+      return true;
+    });
 
   const normalizedWithoutHash = {
     external_code: externalCode,

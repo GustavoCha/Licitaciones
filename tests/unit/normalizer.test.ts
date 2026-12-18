@@ -61,4 +61,23 @@ describe("ChileCompra normalizer", () => {
   it("rejects details without a real publication date", () => {
     expect(normalizeDetail({ CodigoExterno: "1234-5-LE26", Nombre: "Sin fecha" })).toBeNull();
   });
+
+  it("deduplicates items that repeat the same ChileCompra correlativo", () => {
+    const result = normalizeDetail({
+      CodigoExterno: "1234-6-LE26",
+      Nombre: "Detalle con duplicados",
+      Fechas: { FechaPublicacion: "2026-12-18T10:00:00" },
+      Items: {
+        Listado: [
+          { Correlativo: 1, CodigoProducto: 81111504, NombreProducto: "Primer registro" },
+          { Correlativo: 1, CodigoProducto: 81111504, NombreProducto: "Registro repetido" },
+          { Correlativo: 2, CodigoProducto: 81111800, NombreProducto: "Segundo registro" },
+        ],
+      },
+    });
+
+    expect(result?.items).toHaveLength(2);
+    expect(result?.items.map((item) => item.external_item_code)).toEqual(["1", "2"]);
+    expect(result?.items[0]?.product_name).toBe("Primer registro");
+  });
 });
