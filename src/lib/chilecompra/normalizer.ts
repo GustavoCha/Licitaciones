@@ -157,7 +157,7 @@ function normalizedStatus(codeValue: unknown, labelValue: unknown): { code: numb
 }
 
 export function officialTenderUrl(code: string): string {
-  return `https://buscador.mercadopublico.cl/ficha?code=${encodeURIComponent(code)}`;
+  return `https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idlicitacion=${encodeURIComponent(code)}`;
 }
 
 export function normalizeListItem(value: unknown): {

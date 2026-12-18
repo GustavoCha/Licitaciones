@@ -37,9 +37,9 @@ function FilterForm({ filters, options }: { filters: TenderFilters; options: Fil
         <Field label="Código de licitación">
           <Input name="codigo" defaultValue={filters.code} placeholder="Ej. 1234-5-LE26" />
         </Field>
-        <Field label="Rubro">
+        <Field label="Área de negocio">
           <Select name="rubro" defaultValue={filters.rubric ?? ""}>
-            <Options values={options.rubrics} placeholder="Todos los rubros" />
+            <Options values={options.rubrics} placeholder="Todas las áreas" />
           </Select>
         </Field>
         <Field label="Categoría UNSPSC">
@@ -47,6 +47,9 @@ function FilterForm({ filters, options }: { filters: TenderFilters; options: Fil
             <Options values={options.categories} placeholder="Todas las categorías" />
           </Select>
         </Field>
+        <p className="text-xs leading-5 text-slate-500">
+          El área agrupa oportunidades; la categoría usa el código UNSPSC oficial y es más específica.
+        </p>
       </div>
 
       <details className="group border-t border-slate-200 pt-4" open>

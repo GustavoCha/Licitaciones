@@ -11,11 +11,11 @@ Incluye:
 - integración real con la API v1 de licitaciones de Mercado Público;
 - carga inicial e incremental, enriquecimiento por código, reintentos, cuota, checkpoints e idempotencia;
 - PostgreSQL/Supabase con migración versionada, funciones RPC, índices y RLS;
-- clasificación configurable por prefijos UNSPSC y rubros amigables;
+- clasificación configurable por prefijos UNSPSC, usando la regla más específica por categoría;
 - búsqueda, filtros combinables, orden y paginación en servidor;
 - listado y detalle responsive, enlace a la ficha oficial y transparencia de fuente;
 - modo demo separado y claramente identificado;
-- CI, sincronización diaria, Vitest, Playwright y configuración para Vercel.
+- CI, sincronización incremental cada hora, Vitest, Playwright y configuración para Vercel.
 
 No contiene credenciales reales ni afirma una sincronización o despliegue que no haya sido ejecutado.
 
@@ -53,7 +53,7 @@ El procedimiento detallado, incluidos GitHub Secrets y Vercel, está en [SETUP.m
 | `npm test` | Pruebas unitarias con Vitest |
 | `npm run test:e2e` | Pruebas E2E con Playwright |
 | `npm run sync:initial` | Carga inicial de 7 días |
-| `npm run sync -- --days=3` | Sincronización incremental |
+| `npm run sync -- --days=1` | Sincronización incremental |
 | `npm run sync -- --resume=<run-id>` | Reanuda los códigos pendientes de un checkpoint |
 | `npm run check` | Lint, tipos, unitarias y build |
 
@@ -80,7 +80,7 @@ API Mercado Público ── listado por fecha ──► códigos deduplicados
                 Next.js Server Components
 ```
 
-La fecha pública se toma exclusivamente de `Fechas.FechaPublicacion` del detalle. `FechaCreacion` de la respuesta no se utiliza como publicación.
+La fecha pública se toma exclusivamente de `Fechas.FechaPublicacion` del detalle. `FechaCreacion` de la respuesta no se utiliza como publicación. La ejecución horaria consulta el listado del día y enriquece sólo registros nuevos, pendientes o vencidos; los errores repetidos usan espera exponencial hasta 24 horas.
 
 ## Seguridad
 
@@ -132,8 +132,6 @@ tests/                   pruebas unitarias y end-to-end
 
 ## Limitaciones conocidas
 
-- Hace falta un ticket propio y un proyecto Supabase para verificar la ingesta contra producción.
 - ChileCompra puede entregar campos ausentes o variantes históricas; los esquemas son tolerantes, pero un detalle sin `FechaPublicacion` queda pendiente y no se publica.
 - No se descargan adjuntos: el usuario se deriva a la ficha oficial.
 - El sitemap contiene la portada. Un sitemap dinámico por licitación puede añadirse cuando exista volumen real estable.
-- No se ejecutó un despliegue real en Vercel desde este entorno.

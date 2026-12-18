@@ -24,7 +24,7 @@ ChileCompra entrega un ticket por persona y limita el uso normal a 10.000 solici
    - Project URL;
    - publishable key;
    - secret key.
-2. Abre **SQL Editor** y ejecuta `supabase/migrations/202612180001_initial_schema.sql`.
+2. Aplica todas las migraciones versionadas de `supabase/migrations/` en orden.
 3. Revisa que las tablas tengan RLS habilitado.
 4. En **Settings → API Keys**, confirma que la publishable key no puede insertar en `tenders`.
 
@@ -61,7 +61,7 @@ npm install
 npm run sync:initial
 ```
 
-La carga consulta siete listados diarios, deduplica y pide el detalle de cada código priorizado. Revisa `sync_runs` en Supabase. Un estado `partial` conserva los datos correctos y deja `remainingCodes` para reanudar:
+La carga consulta siete listados diarios, deduplica y pide el detalle de cada código priorizado. Revisa `sync_runs` en Supabase. Un estado `partial` conserva los datos correctos y programa automáticamente los fallos con espera exponencial. También puede reanudarse manualmente desde su checkpoint:
 
 ```powershell
 npm run sync -- --resume=UUID_DEL_RUN
@@ -97,12 +97,12 @@ En el repositorio, abre **Settings → Secrets and variables → Actions** y cre
 
 No necesitas guardar la publishable key para el workflow de datos.
 
-`data-sync.yml` se ejecuta a las 03:20 UTC, horario que cae dentro de 22:00–07:00 en Chile continental durante todo el año. También admite ejecución manual con 3, 7 o 14 días de reconsulta.
+`data-sync.yml` se ejecuta en el minuto 17 de cada hora y normalmente reconsulta sólo el día actual. Tiene un presupuesto máximo de 300 solicitudes por ejecución (7.200 al día como techo teórico), aunque el consumo normal es menor porque el detalle se solicita sólo para registros nuevos, pendientes o con al menos 12 horas desde su último enriquecimiento. También admite ejecución manual con 1, 3, 7 o 14 días.
 
-Antes de habilitar el cron, ejecuta **Data sync → Run workflow → 7** y confirma:
+Antes de habilitar el cron, ejecuta **Data sync → Run workflow → 1** y confirma:
 
 - estado `success` en `sync_runs`;
-- `api_requests < 9000`;
+- `api_requests <= 300`;
 - registros con `published_at` real;
 - categorías e ítems en licitaciones enriquecidas.
 
@@ -126,8 +126,8 @@ Antes de habilitar el cron, ejecuta **Data sync → Run workflow → 7** y confi
 
 ## Solución de problemas
 
-- **HTTP 429:** reduce concurrencia, aumenta `SYNC_REQUEST_INTERVAL_MS` y reanuda al día siguiente.
+- **HTTP 429:** el registro queda con un reintento progresivo entre 1 y 24 horas; si el problema persiste, reduce concurrencia o aumenta `SYNC_REQUEST_INTERVAL_MS`.
 - **Detalle sin publicación:** queda pendiente; no se muestra públicamente hasta obtener `Fechas.FechaPublicacion`.
 - **Métricas en cero:** confirma migración, carga y `DEMO_MODE=false`.
 - **Error de RLS:** verifica que la migración completa se ejecutó y que Vercel usa la publishable key, no una clave administrativa.
-- **Workflow parcial:** abre el `checkpoint` del run y usa `--resume` localmente o vuelve a ejecutar la ventana reciente.
+- **Run parcial:** los datos válidos siguen publicados y los códigos fallidos se reintentan automáticamente; usa `--resume` sólo si necesitas forzar una recuperación manual.

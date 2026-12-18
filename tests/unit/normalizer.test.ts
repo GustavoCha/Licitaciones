@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   normalizeDetail,
-  officialTenderUrl,
   parseChileCompraDate,
   sanitizeText,
 } from "@/lib/chilecompra/normalizer";
@@ -55,7 +54,9 @@ describe("ChileCompra normalizer", () => {
     expect(result?.published_at).toBe("2026-12-18T13:00:00.000Z");
     expect(result?.items[0]?.category_code).toBe("81111500");
     expect(result?.estimated_amount).toBe(25000000);
-    expect(result?.official_url).toBe(officialTenderUrl("1234-5-LE26"));
+    expect(result?.official_url).toBe(
+      "https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idlicitacion=1234-5-LE26",
+    );
   });
 
   it("rejects details without a real publication date", () => {

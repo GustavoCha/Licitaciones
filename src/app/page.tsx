@@ -30,11 +30,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<Raw
     <AppShell mode={data.mode} syncLabel={syncLabel}>
       <div className="mx-auto w-full max-w-[1320px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
         <DataNotice mode={data.mode} message={data.errorMessage} />
-        {data.mode === "live" && data.sync.status !== "success" && (
+        {data.mode === "live" && data.sync.status === "failed" && (
           <div className="mb-5 flex gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
             <p>
-              La última sincronización terminó como <strong>{data.sync.status}</strong>. Se conservan los datos válidos de la última carga exitosa
+              La última actualización no pudo completarse. Se conservan los datos válidos de la carga anterior
               {data.sync.lastSuccessfulAt ? ` (${formatDateTime(data.sync.lastSuccessfulAt)})` : ""}.
             </p>
           </div>
@@ -47,7 +47,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Raw
               Oportunidades publicadas entre {filters.publishedFrom} y {filters.publishedTo}, hora de Chile.
             </p>
           </div>
-          <p className="text-xs text-slate-500">Última sincronización exitosa: {formatDateTime(data.sync.lastSuccessfulAt)}</p>
+          <p className="text-xs text-slate-500">Última actualización de datos: {formatDateTime(data.sync.lastSuccessfulAt)}</p>
         </div>
 
         <form action="/" method="get" role="search" className="mt-5 flex gap-2">

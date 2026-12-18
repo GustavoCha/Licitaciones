@@ -13,6 +13,10 @@ import {
   normalizeListItem,
   parseChileCompraDate,
 } from "../src/lib/chilecompra/normalizer";
+import {
+  canAttemptEnrichment,
+  nextEnrichmentRetryAt,
+} from "../src/lib/chilecompra/retry";
 import { assertSyncEnv } from "../src/lib/env";
 import { createServiceClient } from "../src/lib/supabase";
 import { publicDateWindow, santiagoDateKey, shiftDateKey } from "../src/lib/time";
@@ -23,7 +27,9 @@ type CliOptions = { days?: number; resumeRunId?: string };
 type ExistingTender = {
   external_code: string;
   enrichment_status: string;
+  enrichment_attempts: number;
   last_enriched_at: string | null;
+  next_enrichment_at: string | null;
   published_at: string | null;
 };
 
@@ -58,7 +64,7 @@ async function selectExisting(client: SupabaseClient, codes: string[]): Promise<
   for (const batch of chunks(codes, 300)) {
     const { data, error } = await client
       .from("tenders")
-      .select("external_code,enrichment_status,last_enriched_at,published_at")
+      .select("external_code,enrichment_status,enrichment_attempts,last_enriched_at,next_enrichment_at,published_at")
       .in("external_code", batch);
     if (error) throw new Error(`No se pudo leer el estado previo: ${error.message}`);
     result.push(...((data ?? []) as ExistingTender[]));
@@ -69,6 +75,43 @@ async function selectExisting(client: SupabaseClient, codes: string[]): Promise<
 async function updateRun(client: SupabaseClient, runId: string, values: Record<string, unknown>) {
   const { error } = await client.from("sync_runs").update(values).eq("id", runId);
   if (error) throw new Error(`No se pudo actualizar sync_runs: ${error.message}`);
+}
+
+function needsEnrichment(item: ExistingTender | undefined, refreshBefore: number, now = new Date()): boolean {
+  if (!item) return true;
+  if (!canAttemptEnrichment(item.next_enrichment_at, now)) return false;
+  return (
+    item.enrichment_status !== "complete" ||
+    !item.last_enriched_at ||
+    new Date(item.last_enriched_at).getTime() < refreshBefore
+  );
+}
+
+async function recordEnrichmentFailure(
+  client: SupabaseClient,
+  current: ExistingTender | undefined,
+  code: string,
+  message: string,
+): Promise<ExistingTender> {
+  const attempts = (current?.enrichment_attempts ?? 0) + 1;
+  const attemptedAt = new Date();
+  const values = {
+    enrichment_status: current?.enrichment_status === "complete" ? "complete" : "failed",
+    enrichment_attempts: attempts,
+    last_enrichment_attempt_at: attemptedAt.toISOString(),
+    next_enrichment_at: nextEnrichmentRetryAt(attempts, attemptedAt),
+    last_enrichment_error: message,
+  };
+  const { error } = await client.from("tenders").update(values).eq("external_code", code);
+  if (error) throw new Error(`No se pudo guardar el cooldown de ${code}: ${error.message}`);
+  return {
+    external_code: code,
+    enrichment_status: values.enrichment_status,
+    enrichment_attempts: attempts,
+    last_enriched_at: current?.last_enriched_at ?? null,
+    next_enrichment_at: values.next_enrichment_at,
+    published_at: current?.published_at ?? null,
+  };
 }
 
 async function main() {
@@ -142,7 +185,7 @@ async function main() {
     }
 
     received = listItems.size || resumeCodes?.length || 0;
-    const existing = await selectExisting(client, [...listItems.keys()]);
+    const existing = await selectExisting(client, resumeCodes ?? [...listItems.keys()]);
     const existingMap = new Map(existing.map((item) => [item.external_code, item]));
 
     for (const batch of chunks([...listItems.values()], 500)) {
@@ -155,35 +198,28 @@ async function main() {
     }
 
     const refreshBefore = Date.now() - env.SYNC_DETAIL_REFRESH_HOURS * 3_600_000;
-    const listingCandidates = [...listItems.keys()].filter((code) => {
-      const current = existingMap.get(code);
-      return (
-        !current ||
-        current.enrichment_status !== "complete" ||
-        !current.last_enriched_at ||
-        new Date(current.last_enriched_at).getTime() < refreshBefore
-      );
-    });
+    const listingCandidates = [...listItems.keys()].filter((code) =>
+      needsEnrichment(existingMap.get(code), refreshBefore),
+    );
 
     const publicWindow = publicDateWindow();
     const { data: staleRows, error: staleError } = await client
       .from("tenders")
-      .select("external_code,enrichment_status,last_enriched_at,published_at")
+      .select("external_code,enrichment_status,enrichment_attempts,last_enriched_at,next_enrichment_at,published_at")
       .gte("published_at", parseChileCompraDate(`${publicWindow.from}T00:00:00`)!)
       .limit(5000);
     if (staleError) throw new Error(`No se pudieron leer licitaciones recientes: ${staleError.message}`);
     const recentExisting = (staleRows ?? []) as ExistingTender[];
     for (const item of recentExisting) existingMap.set(item.external_code, item);
     const staleCandidates = recentExisting
-      .filter(
-        (item) =>
-          item.enrichment_status !== "complete" ||
-          !item.last_enriched_at ||
-          new Date(item.last_enriched_at).getTime() < refreshBefore,
-      )
+      .filter((item) => needsEnrichment(item, refreshBefore))
       .map((item) => item.external_code);
 
-    const candidateSet = new Set(resumeCodes ?? [...listingCandidates, ...staleCandidates]);
+    const candidateSet = new Set(
+      (resumeCodes ?? [...listingCandidates, ...staleCandidates]).filter((code) =>
+        needsEnrichment(existingMap.get(code), refreshBefore),
+      ),
+    );
     const candidates = [...candidateSet].sort((a, b) => {
       const aPending = existingMap.get(a)?.enrichment_status !== "complete";
       const bPending = existingMap.get(b)?.enrichment_status !== "complete";
@@ -217,11 +253,24 @@ async function main() {
           else inserted += 1;
           succeeded = true;
         } catch (error) {
-          failed += 1;
           const message = safeError(error);
           failures.push({ code, error: message });
           console.error(`[sync] ${code}: ${message}`);
           if (error instanceof BudgetExceededError) return;
+          failed += 1;
+          try {
+            const updatedState = await recordEnrichmentFailure(
+              client,
+              existingMap.get(code),
+              code,
+              message,
+            );
+            existingMap.set(code, updatedState);
+          } catch (persistenceError) {
+            const persistenceMessage = safeError(persistenceError);
+            failures.push({ code, error: persistenceMessage });
+            console.error(`[sync] ${code}: ${persistenceMessage}`);
+          }
         } finally {
           if (succeeded) processed.add(code);
           attempted += 1;
@@ -268,7 +317,6 @@ async function main() {
     console.log(
       `[sync] ${status}: recibidas=${received}, insertadas=${inserted}, actualizadas=${updated}, fallidas=${failed}, solicitudes=${budget.used}`,
     );
-    if (status !== "success") process.exitCode = 1;
   } catch (error) {
     const message = safeError(error);
     await updateRun(client, runId, {
