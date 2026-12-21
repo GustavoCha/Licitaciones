@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { formatMoney, publicDateWindow, shiftDateKey, timeRemaining } from "@/lib/time";
+import {
+  closingLabel,
+  closingUrgency,
+  formatAge,
+  formatDateRange,
+  formatDeadline,
+  formatMoney,
+  publicDateWindow,
+  shiftDateKey,
+  timeRemaining,
+} from "@/lib/time";
 
 describe("time helpers", () => {
   it("builds an inclusive seven-day calendar window", () => {
@@ -21,5 +31,55 @@ describe("time helpers", () => {
 
   it("reports an expired deadline", () => {
     expect(timeRemaining("2026-01-01T00:00:00Z", new Date("2026-01-02T00:00:00Z"))).toBe("Plazo finalizado");
+  });
+});
+
+describe("deadlines and money (F-4, F-5, F-10, L-2, L-7)", () => {
+  // 21 dic 2026, 12:00 en Chile (UTC-3 en horario de verano).
+  const now = new Date("2026-12-21T15:00:00Z");
+
+  it("formats the closing date with time in Chile", () => {
+    expect(formatDeadline("2026-12-22T18:00:00Z", now)).toBe("mar 22 dic, 15:00 h");
+    expect(formatDeadline("2027-01-05T13:30:00Z", now)).toBe("mar 5 ene 2027, 10:30 h");
+    expect(formatDeadline(null, now)).toBe("No informada");
+  });
+
+  it("classifies urgency with neutral closed tenders", () => {
+    expect(closingUrgency("2026-12-21T20:00:00Z", now)).toBe("critical");
+    expect(closingUrgency("2026-12-23T12:00:00Z", now)).toBe("warning");
+    expect(closingUrgency("2026-12-30T12:00:00Z", now)).toBe("normal");
+    expect(closingUrgency("2026-12-20T12:00:00Z", now)).toBe("closed");
+    expect(closingUrgency(null, now)).toBe("unknown");
+  });
+
+  it("describes the deadline in words, not only with color", () => {
+    expect(closingLabel("2026-12-21T20:00:00Z", now)).toBe("Cierra hoy a las 17:00 h");
+    expect(closingLabel("2026-12-22T18:00:00Z", now)).toBe("Cierra mañana a las 15:00 h");
+    expect(closingLabel("2026-12-26T18:00:00Z", now)).toBe("Cierra en 5 días");
+    expect(closingLabel("2026-12-20T18:00:00Z", now)).toBe("Plazo finalizado");
+  });
+
+  it("uses natural Spanish date ranges", () => {
+    expect(formatDateRange("2026-12-15", "2026-12-21")).toBe("15 al 21 de diciembre de 2026");
+    expect(formatDateRange("2026-11-28", "2026-12-04")).toBe("28 de noviembre al 4 de diciembre de 2026");
+    expect(formatDateRange("2026-12-28", "2027-01-03")).toBe("28 de diciembre de 2026 al 3 de enero de 2027");
+  });
+
+  it("shows CLF as UF and UTM without inventing a peso equivalent", () => {
+    expect(formatMoney(2450.5, "CLF")).toBe("UF 2.450,5");
+    expect(formatMoney(820, "UTM")).toBe("UTM 820");
+    expect(formatMoney(62001, "CLP")).toBe("$62.001");
+  });
+
+  it("distinguishes a hidden amount from an unreported one", () => {
+    expect(formatMoney(null, "CLP", 0)).toBe("No publicado por el organismo");
+    expect(formatMoney(null, "CLP", 1)).toBe("No informado");
+    expect(formatMoney(null, null)).toBe("No informado");
+  });
+
+  it("reports data age briefly", () => {
+    expect(formatAge("2026-12-21T14:35:00Z", now)).toBe("hace 25 min");
+    expect(formatAge("2026-12-21T12:00:00Z", now)).toBe("hace 3 h");
+    expect(formatAge(null, now)).toBeNull();
   });
 });

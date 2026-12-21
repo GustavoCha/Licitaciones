@@ -35,23 +35,65 @@ body {
   color: #042f2e;
 }
 
-button,
-input,
-select,
-textarea {
-  font: inherit;
-}
+/*
+ * En la capa `base`: fuera de capa, estas reglas ganaban a las utilidades de Tailwind
+ * (`text-sm`, `font-medium`) y los botones quedaban con otro tamaño que los enlaces vecinos.
+ */
+@layer base {
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
 
-a,
-button,
-input,
-select,
-summary {
-  -webkit-tap-highlight-color: transparent;
+  a,
+  button,
+  input,
+  select,
+  summary {
+    -webkit-tap-highlight-color: transparent;
+  }
 }
 
 .num {
   font-variant-numeric: tabular-nums;
+}
+
+/*
+ * F-7: un solo formulario de filtros. En móvil el panel es un `popover` lateral; desde `lg` se
+ * fuerza a la columna del layout. Va en la capa `components` para que las utilidades de Tailwind
+ * (bordes, fondos) sigan aplicando; las reglas de autor ganan igual a las del navegador.
+ */
+@layer components {
+  .filters-panel[popover] {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(100%, 26rem);
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    color: inherit;
+    border-left: 1px solid var(--border);
+  }
+
+  .filters-panel[popover]::backdrop {
+    background: rgb(15 23 42 / 0.45);
+  }
+
+  @media (min-width: 64rem) {
+    .filters-panel[popover] {
+      display: block;
+      position: static;
+      inset: auto;
+      width: auto;
+      height: auto;
+      overflow: visible;
+    }
+  }
 }
 
 .balance {

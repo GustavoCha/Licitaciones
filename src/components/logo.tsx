@@ -21,7 +21,7 @@ export function LogoMark({ className }: { className?: string }) {
 
 export function Logo({ compact = false }: { compact?: boolean }) {
   return (
-    <Link href="/" className="inline-flex items-center gap-3 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600">
+    <Link href="/" className="inline-flex min-h-11 items-center gap-3 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600">
       <LogoMark />
       {!compact && (
         <span>

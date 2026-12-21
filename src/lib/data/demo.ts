@@ -1,8 +1,11 @@
 import type {
   DashboardData,
   DashboardMetrics,
+  ExportRow,
   FilterOption,
   FilterOptions,
+  SimilarTender,
+  SuggestionKind,
   Tender,
   TenderFilters,
   TenderSearchResult,
@@ -13,14 +16,29 @@ function hoursFrom(now: Date, hours: number): string {
   return new Date(now.getTime() + hours * 3_600_000).toISOString();
 }
 
-function tender(
-  input: Omit<Tender, "id" | "lastSyncedAt" | "enrichmentStatus"> & { id: string },
-  now: Date,
-): Tender {
+type DemoInput = Omit<Tender, "id" | "lastSyncedAt" | "enrichmentStatus" | "amountVisibility" | "recentEvents"> & {
+  id: string;
+  amountVisibility?: Tender["amountVisibility"];
+};
+
+function tender(input: DemoInput, now: Date): Tender {
   return {
     ...input,
+    amountVisibility: input.amountVisibility ?? (input.estimatedAmount === null ? null : 1),
+    // El código UNSPSC que justifica cada rubro, como lo guarda tender_rubrics.matched_code.
+    rubrics: input.rubrics.map((rubric) => ({
+      ...rubric,
+      matchedCode: rubric.matchedCode ?? input.categories[0]?.code ?? null,
+    })),
     enrichmentStatus: input.categories.length ? "complete" : "pending",
     lastSyncedAt: hoursFrom(now, -0.3),
+    // LicitaFoco la vio por primera vez poco después de publicada.
+    firstSeenAt: input.firstSeenAt ?? new Date(new Date(input.publishedAt).getTime() + 1_800_000).toISOString(),
+    keyDates: input.keyDates ?? {},
+    conditions: input.conditions ?? {},
+    award: input.award ?? null,
+    events: input.events ?? [],
+    recentEvents: (input.events ?? []).map((event) => ({ kind: event.kind, detectedAt: event.detectedAt })),
   };
 }
 
@@ -42,6 +60,26 @@ export function demoTenders(now = new Date()): Tender[] {
         commune: "Santiago",
         publishedAt: hoursFrom(now, -8),
         closingAt: hoursFrom(now, 30),
+        keyDates: {
+          questionsStart: hoursFrom(now, -7),
+          questionsEnd: hoursFrom(now, 6),
+          answersPublished: hoursFrom(now, 12),
+          technicalOpening: hoursFrom(now, 30.02),
+          economicOpening: hoursFrom(now, 30.02),
+          estimatedAward: hoursFrom(now, 30 + 240),
+        },
+        conditions: {
+          estimationType: 2,
+          paymentModality: 1,
+          contractDuration: 12,
+          contractDurationUnit: 4,
+          renewable: false,
+          subcontracting: true,
+          stages: 1,
+          deadlineExtension: true,
+          complaints: 0,
+          buyingUnit: "Departamento de informática de ejemplo",
+        },
         estimatedAmount: 48_000_000,
         currency: "CLP",
         officialUrl: null,
@@ -78,6 +116,16 @@ export function demoTenders(now = new Date()): Tender[] {
         commune: "Los Ángeles",
         publishedAt: hoursFrom(now, -28),
         closingAt: hoursFrom(now, 120),
+        events: [
+          {
+            kind: "closing_extended",
+            field: "closing_at",
+            oldValue: hoursFrom(now, 72),
+            newValue: hoursFrom(now, 120),
+            detectedAt: hoursFrom(now, -3),
+            source: "activas",
+          },
+        ],
         estimatedAmount: 1_250_000_000,
         currency: "CLP",
         officialUrl: null,
@@ -117,6 +165,7 @@ export function demoTenders(now = new Date()): Tender[] {
         publishedAt: hoursFrom(now, -52),
         closingAt: hoursFrom(now, 18),
         estimatedAmount: null,
+        amountVisibility: 0,
         currency: "CLP",
         officialUrl: null,
         rubrics: [{ slug: "salud-insumos-medicos", name: "Salud e insumos médicos" }],
@@ -152,6 +201,16 @@ export function demoTenders(now = new Date()): Tender[] {
         commune: "Puerto Montt",
         publishedAt: hoursFrom(now, -78),
         closingAt: hoursFrom(now, -4),
+        events: [
+          {
+            kind: "status_changed",
+            field: "status",
+            oldValue: "Publicada",
+            newValue: "Cerrada",
+            detectedAt: hoursFrom(now, -3.5),
+            source: "activas",
+          },
+        ],
         estimatedAmount: 19_500_000,
         currency: "CLP",
         officialUrl: null,
@@ -239,11 +298,86 @@ export function demoTenders(now = new Date()): Tender[] {
       },
       now,
     ),
+    tender(
+      {
+        id: "demo-7",
+        externalCode: "DEMO-4410-2-LQ26",
+        title: "Arriendo de maquinaria de aseo industrial para recintos deportivos",
+        description:
+          "Arriendo de barredoras, lavadoras de piso e hidrolavadoras con mantención incluida para recintos deportivos regionales.",
+        status: "Publicada",
+        statusCode: 5,
+        tenderType: "LQ",
+        organizationCode: "DEMO-IND-07",
+        organizationName: "Instituto regional de deportes de ejemplo",
+        region: "Región de Ñuble",
+        commune: "Chillán",
+        publishedAt: hoursFrom(now, -20),
+        closingAt: hoursFrom(now, 50),
+        estimatedAmount: 2_450.5,
+        currency: "CLF",
+        officialUrl: null,
+        rubrics: [{ slug: "aseo-mantenimiento", name: "Aseo y mantenimiento" }],
+        categories: [{ code: "47121700", name: "Equipos de limpieza de pisos" }],
+        items: [
+          {
+            id: "demo-7-item-1",
+            externalItemCode: "1",
+            productCode: "47121701",
+            category: { code: "47121700", name: "Equipos de limpieza de pisos" },
+            productName: "Barredoras industriales",
+            description: "Arriendo mensual con operador y mantención.",
+            quantity: 6,
+            unitOfMeasure: "Mes",
+          },
+        ],
+      },
+      now,
+    ),
+    tender(
+      {
+        id: "demo-8",
+        externalCode: "DEMO-6120-5-LE26",
+        title: "Adquisición de computadores portátiles para liceos técnicos",
+        description: "Compra de notebooks con garantía de tres años y software de gestión escolar.",
+        status: "Publicada",
+        statusCode: 5,
+        tenderType: "LE",
+        organizationCode: "DEMO-EDU-08",
+        organizationName: "Servicio local de educación de ejemplo",
+        region: "Región de Arica y Parinacota",
+        commune: "Arica",
+        publishedAt: hoursFrom(now, -60),
+        closingAt: hoursFrom(now, 200),
+        estimatedAmount: 820,
+        currency: "UTM",
+        officialUrl: null,
+        rubrics: [{ slug: "tecnologia-informatica", name: "Tecnología e informática" }],
+        categories: [{ code: "43211500", name: "Computadores" }],
+        items: [
+          {
+            id: "demo-8-item-1",
+            externalItemCode: "1",
+            productCode: "43211503",
+            category: { code: "43211500", name: "Computadores" },
+            productName: "Computador portátil",
+            description: "Notebook de 14 pulgadas, 16 GB de RAM.",
+            quantity: 120,
+            unitOfMeasure: "Unidad",
+          },
+        ],
+      },
+      now,
+    ),
   ];
 }
 
-function includes(value: string | null | undefined, query: string): boolean {
-  return value?.toLocaleLowerCase("es-CL").includes(query.toLocaleLowerCase("es-CL")) ?? false;
+/** Minúsculas sin tildes, como `unaccent(lower(...))` en SQL. */
+export function fold(value: string | null | undefined): string {
+  return (value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("es-CL");
 }
 
 function uniqueOptions(values: Array<string | null | undefined>): FilterOption[] {
@@ -252,59 +386,162 @@ function uniqueOptions(values: Array<string | null | undefined>): FilterOption[]
     .map((value) => ({ value, label: value }));
 }
 
-export function searchDemo(
-  filters: TenderFilters,
-  now = new Date(),
-): TenderSearchResult {
+type ParsedQuery = { terms: string[]; phrases: string[]; excluded: string[] };
+
+/** Versión simplificada de `websearch_to_tsquery`: términos, "frases" y -exclusiones. */
+export function parseQuery(q: string): ParsedQuery {
+  const phrases = [...q.matchAll(/"([^"]+)"/g)].map((match) => fold(match[1]).trim()).filter(Boolean);
+  const rest = q.replace(/"[^"]*"/g, " ");
+  const tokens = rest.split(/\s+/).filter(Boolean);
+  return {
+    phrases,
+    excluded: tokens.filter((token) => token.startsWith("-") && token.length > 1).map((token) => fold(token.slice(1))),
+    terms: tokens.filter((token) => !token.startsWith("-") && token.length > 1).map(fold),
+  };
+}
+
+function itemsText(item: Tender): string {
+  return (item.items ?? []).map((line) => `${line.productName} ${line.description ?? ""} ${line.category?.name ?? ""}`).join(" ");
+}
+
+const FIELD_WEIGHTS: Array<[string, number, (item: Tender) => string]> = [
+  ["title", 4, (item) => item.title],
+  ["items", 2, itemsText],
+  ["description", 1, (item) => item.description ?? ""],
+  ["organization", 0.5, (item) => `${item.organizationName ?? ""} ${item.externalCode}`],
+];
+
+/** Puntaje, campos coincidentes y extracto marcado (\u0002…\u0003) para una consulta. */
+export function matchTender(item: Tender, query: ParsedQuery): { rank: number; fields: string[]; snippet: string | null } | null {
+  const needles = [...query.terms, ...query.phrases];
+  const all = fold(FIELD_WEIGHTS.map(([, , get]) => get(item)).join(" "));
+  if (query.excluded.some((term) => all.includes(term))) return null;
+  if (!needles.every((needle) => all.includes(needle))) return null;
+  let rank = 0;
+  const fields: string[] = [];
+  for (const [field, weight, get] of FIELD_WEIGHTS) {
+    const text = fold(get(item));
+    const hits = needles.filter((needle) => text.includes(needle)).length;
+    if (hits) {
+      rank += hits * weight;
+      fields.push(field);
+    }
+  }
+  const source = [item.description ?? "", itemsText(item)].find((text) => needles.some((needle) => fold(text).includes(needle)));
+  return { rank, fields, snippet: source ? markSnippet(source, needles) : null };
+}
+
+function markSnippet(text: string, needles: string[]): string {
+  const folded = fold(text);
+  // `fold` conserva la longitud en español (NFD + quitar marcas), así que los índices coinciden.
+  const ranges = needles
+    .flatMap((needle) => {
+      const found: Array<[number, number]> = [];
+      let index = folded.indexOf(needle);
+      while (index !== -1 && found.length < 3) {
+        found.push([index, index + needle.length]);
+        index = folded.indexOf(needle, index + needle.length);
+      }
+      return found;
+    })
+    .sort((a, b) => a[0] - b[0]);
+  const start = Math.max(0, (ranges[0]?.[0] ?? 0) - 60);
+  const end = Math.min(text.length, start + 220);
+  let result = "";
+  let cursor = start;
+  for (const [from, to] of ranges) {
+    if (from < cursor || to > end) continue;
+    result += text.slice(cursor, from) + "\u0002" + text.slice(from, to) + "\u0003";
+    cursor = to;
+  }
+  result += text.slice(cursor, end);
+  return `${start > 0 ? "… " : ""}${result.trim()}${end < text.length ? " …" : ""}`;
+}
+
+function isOpen(item: Tender, now: Date): boolean {
+  return item.statusCode === 5 && (!item.closingAt || new Date(item.closingAt) > now);
+}
+
+function filterDemo(filters: TenderFilters, now: Date): Tender[] {
   const all = demoTenders(now);
-  const filtered = all.filter((item) => {
+  // D-11: igual que en SQL, los montos sólo se comparan dentro de una moneda (CLP por defecto).
+  const amountCurrency =
+    filters.currency ?? (filters.minAmount !== undefined || filters.maxAmount !== undefined ? "CLP" : undefined);
+  const query = filters.q ? parseQuery(filters.q) : null;
+  const today = santiagoDateKey(now);
+  const result: Tender[] = [];
+  for (const source of all) {
+    const item = { ...source };
     const published = santiagoDateKey(new Date(item.publishedAt));
     const closing = item.closingAt ? santiagoDateKey(new Date(item.closingAt)) : null;
-    const keywordHaystack = [
-      item.title,
-      item.description,
-      item.organizationName,
-      item.externalCode,
-      ...item.categories.map((category) => category.name),
-    ].join(" ");
-
-    return (
+    if (query) {
+      const match = matchTender(item, query);
+      if (!match) continue;
+      item.rank = match.rank;
+      item.matchedFields = match.fields;
+      item.snippet = match.snippet;
+    }
+    const vigente = isOpen(item, now);
+    const keep =
       published >= filters.publishedFrom &&
       published <= filters.publishedTo &&
-      (!filters.q || includes(keywordHaystack, filters.q)) &&
-      (!filters.code || includes(item.externalCode, filters.code)) &&
+      (!filters.code || fold(item.externalCode).includes(fold(filters.code))) &&
       (!filters.rubric || item.rubrics.some((rubric) => rubric.slug === filters.rubric)) &&
-      (!filters.category ||
-        item.categories.some((category) => category.code.startsWith(filters.category ?? ""))) &&
+      (!filters.category || item.categories.some((category) => category.code.startsWith(filters.category ?? ""))) &&
       (!filters.region || item.region === filters.region) &&
       (!filters.commune || item.commune === filters.commune) &&
-      (!filters.organization || item.organizationName === filters.organization) &&
+      (!filters.organization ||
+        item.organizationCode === filters.organization ||
+        item.organizationName === filters.organization) &&
       (!filters.status || item.status === filters.status) &&
-      (filters.minAmount === undefined ||
-        (item.estimatedAmount !== null && item.estimatedAmount >= filters.minAmount)) &&
-      (filters.maxAmount === undefined ||
-        (item.estimatedAmount !== null && item.estimatedAmount <= filters.maxAmount)) &&
-      (!filters.currency || item.currency === filters.currency) &&
+      (!amountCurrency || item.currency === amountCurrency) &&
+      (filters.minAmount === undefined || (item.estimatedAmount !== null && item.estimatedAmount >= filters.minAmount)) &&
+      (filters.maxAmount === undefined || (item.estimatedAmount !== null && item.estimatedAmount <= filters.maxAmount)) &&
+      (!filters.withAmount || item.estimatedAmount !== null) &&
       (!filters.tenderType || item.tenderType === filters.tenderType) &&
       (!filters.closingFrom || (closing !== null && closing >= filters.closingFrom)) &&
-      (!filters.closingTo || (closing !== null && closing <= filters.closingTo))
-    );
-  });
+      (!filters.closingTo || (closing !== null && closing <= filters.closingTo)) &&
+      (!filters.seenAfter || (item.firstSeenAt ?? item.publishedAt) > filters.seenAfter) &&
+      (filters.vigencia !== "abiertas" || vigente) &&
+      (filters.vigencia !== "cierran-hoy" || (vigente && closing === today)) &&
+      (filters.vigencia !== "cierran-48h" || (vigente && isClosingSoon(item.closingAt, now)));
+    if (keep) result.push(item);
+  }
+  return result;
+}
 
-  filtered.sort((a, b) => {
+function sortDemo(items: Tender[], filters: TenderFilters, now: Date): Tender[] {
+  const nowIso = now.toISOString();
+  const amountCurrency =
+    filters.currency ?? (filters.minAmount !== undefined || filters.maxAmount !== undefined ? "CLP" : undefined);
+  const closingBucket = (value: string | null) => (value === null ? 1 : value > nowIso ? 0 : 2);
+  const sortCurrency = amountCurrency ?? "CLP";
+  return items.sort((a, b) => {
+    if (filters.sort === "relevance" && filters.q) {
+      const rank = (b.rank ?? 0) - (a.rank ?? 0);
+      if (rank !== 0) return rank;
+    }
     if (filters.sort === "closing") {
-      return (a.closingAt ?? "9999").localeCompare(b.closingAt ?? "9999");
+      // F-2: plazos vigentes primero (el más próximo arriba), luego sin fecha, al final los vencidos.
+      const bucket = closingBucket(a.closingAt) - closingBucket(b.closingAt);
+      if (bucket !== 0) return bucket;
+      if (closingBucket(a.closingAt) === 0) return a.closingAt!.localeCompare(b.closingAt!);
+      return (b.closingAt ?? "").localeCompare(a.closingAt ?? "");
     }
-    if (filters.sort === "amount_desc") {
-      return (b.estimatedAmount ?? -1) - (a.estimatedAmount ?? -1);
-    }
-    if (filters.sort === "amount_asc") {
-      return (a.estimatedAmount ?? Number.MAX_SAFE_INTEGER) -
-        (b.estimatedAmount ?? Number.MAX_SAFE_INTEGER);
+    if (filters.sort === "amount_desc" || filters.sort === "amount_asc") {
+      const sameCurrency = Number(b.currency === sortCurrency) - Number(a.currency === sortCurrency);
+      if (sameCurrency !== 0) return sameCurrency;
+      const currency = (a.currency ?? "").localeCompare(b.currency ?? "");
+      if (currency !== 0) return currency;
+      if (filters.sort === "amount_desc") return (b.estimatedAmount ?? -1) - (a.estimatedAmount ?? -1);
+      return (a.estimatedAmount ?? Number.MAX_SAFE_INTEGER) - (b.estimatedAmount ?? Number.MAX_SAFE_INTEGER);
     }
     return b.publishedAt.localeCompare(a.publishedAt);
   });
+}
 
+export function searchDemo(filters: TenderFilters, now = new Date()): TenderSearchResult {
+  const filtered = sortDemo(filterDemo(filters, now), filters, now);
   const offset = (filters.page - 1) * filters.pageSize;
   return {
     items: filtered.slice(offset, offset + filters.pageSize),
@@ -314,14 +551,103 @@ export function searchDemo(
   };
 }
 
+export function exportDemo(filters: TenderFilters, now = new Date()): { rows: ExportRow[]; total: number } {
+  const sort = filters.sort === "relevance" && !filters.q ? "recent" : filters.sort;
+  const all = sortDemo(filterDemo(filters, now), { ...filters, sort }, now);
+  return {
+    total: all.length,
+    rows: all.slice(0, 1000).map((item) => ({
+      externalCode: item.externalCode,
+      title: item.title,
+      status: item.status,
+      tenderType: item.tenderType,
+      organizationName: item.organizationName,
+      region: item.region,
+      commune: item.commune,
+      publishedAt: item.publishedAt,
+      closingAt: item.closingAt,
+      estimatedAmount: item.estimatedAmount,
+      currency: item.currency,
+      amountVisibility: item.amountVisibility,
+      rubrics: item.rubrics.map((rubric) => rubric.name).join(" | ") || null,
+      officialUrl: item.officialUrl,
+    })),
+  };
+}
+
+export function followedDemo(codes: string[], now = new Date()): Tender[] {
+  const wanted = new Set(codes.slice(0, 100));
+  return demoTenders(now)
+    .filter((item) => wanted.has(item.externalCode))
+    .sort((a, b) => (a.closingAt ?? "9").localeCompare(b.closingAt ?? "9"));
+}
+
+export function similarDemo(code: string, limit = 4, now = new Date()): SimilarTender[] {
+  const all = demoTenders(now);
+  const base = all.find((item) => item.externalCode === code);
+  if (!base) return [];
+  const categories = new Set(base.categories.map((category) => category.code));
+  const rubrics = new Set(base.rubrics.map((rubric) => rubric.slug));
+  return all
+    .filter(
+      (item) =>
+        item.externalCode !== code &&
+        isOpen(item, now) &&
+        (item.categories.some((category) => categories.has(category.code)) ||
+          item.rubrics.some((rubric) => rubrics.has(rubric.slug))),
+    )
+    .slice(0, limit)
+    .map((item) => ({
+      externalCode: item.externalCode,
+      title: item.title,
+      organizationName: item.organizationName,
+      region: item.region,
+      closingAt: item.closingAt,
+      estimatedAmount: item.estimatedAmount,
+      amountVisibility: item.amountVisibility,
+      currency: item.currency,
+    }));
+}
+
+export function suggestionsDemo(
+  kind: SuggestionKind,
+  query: { q?: string; region?: string; value?: string; limit?: number },
+  now = new Date(),
+): FilterOption[] {
+  const all = demoTenders(now);
+  const counts = new Map<string, FilterOption & { count: number }>();
+  const add = (value: string | null, label: string | null) => {
+    if (!value || !label) return;
+    const current = counts.get(value) ?? { value, label, count: 0 };
+    current.count += 1;
+    counts.set(value, current);
+  };
+  for (const item of all) {
+    if (kind === "organismo") add(item.organizationCode ?? item.organizationName, item.organizationName);
+    if (kind === "comuna" && (!query.region || item.region === query.region)) add(item.commune, item.commune);
+    if (kind === "categoria") for (const category of item.categories) add(category.code, `${category.name} · ${category.code}`);
+  }
+  const needle = query.q ? fold(query.q) : "";
+  return [...counts.values()]
+    .filter((option) => (!query.value || option.value === query.value) && (!needle || fold(option.label).includes(needle)))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "es-CL"))
+    .slice(0, Math.min(Math.max(query.limit ?? 10, 1), 20));
+}
+
 export function demoMetrics(now = new Date()): DashboardMetrics {
   const all = demoTenders(now);
   return {
     recent: all.length,
-    open: all.filter(
-      (item) => item.statusCode === 5 && (!item.closingAt || new Date(item.closingAt) > now),
-    ).length,
+    open: all.filter((item) => isOpen(item, now)).length,
     closingSoon: all.filter((item) => item.statusCode === 5 && isClosingSoon(item.closingAt, now)).length,
+    closingToday: all.filter(
+      (item) =>
+        item.statusCode === 5 &&
+        item.closingAt !== null &&
+        new Date(item.closingAt) > now &&
+        santiagoDateKey(new Date(item.closingAt)) === santiagoDateKey(now),
+    ).length,
+    publishedToday: all.filter((item) => santiagoDateKey(new Date(item.publishedAt)) === santiagoDateKey(now)).length,
   };
 }
 
@@ -336,6 +662,7 @@ export function demoOptions(now = new Date()): FilterOptions {
     categories: [...categories].map(([value, label]) => ({ value, label: `${value} · ${label}` })),
     regions: uniqueOptions(all.map((item) => item.region)),
     communes: uniqueOptions(all.map((item) => item.commune)),
+    // Igual que en vivo: los catálogos grandes (organismos, comunas, categorías) se piden bajo demanda.
     organizations: uniqueOptions(all.map((item) => item.organizationName)),
     statuses: uniqueOptions(all.map((item) => item.status)),
     currencies: uniqueOptions(all.map((item) => item.currency)),

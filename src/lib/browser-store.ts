@@ -1,0 +1,170 @@
+"use client";
+
+import { useSyncExternalStore } from "react";
+
+/**
+ * Preferencias guardadas sólo en este navegador (G-1, G-2, G-3): sin cuentas, sin cookies de
+ * seguimiento y sin enviar nada al servidor salvo los códigos que se consultan en /seguidas.
+ */
+
+type Listener = () => void;
+
+export const FOLLOW_LIMIT = 100;
+const DISCARD_LIMIT = 500;
+const SEARCH_LIMIT = 5;
+
+function createJsonStore<T>(key: string, parse: (value: unknown) => T, empty: T) {
+  const listeners = new Set<Listener>();
+  let cachedRaw: string | null | undefined;
+  let cachedValue = empty;
+
+  function read(): T {
+    if (typeof window === "undefined") return empty;
+    let raw: string | null;
+    try {
+      raw = window.localStorage.getItem(key);
+    } catch {
+      return empty;
+    }
+    if (raw === cachedRaw) return cachedValue;
+    cachedRaw = raw;
+    try {
+      cachedValue = raw ? parse(JSON.parse(raw)) : empty;
+    } catch {
+      cachedValue = empty;
+    }
+    return cachedValue;
+  }
+
+  function write(value: T) {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Modo privado o cuota llena: la acción sólo dura mientras la página esté abierta.
+      cachedRaw = JSON.stringify(value);
+      cachedValue = value;
+    }
+    listeners.forEach((listener) => listener());
+  }
+
+  function subscribe(listener: Listener) {
+    listeners.add(listener);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === key || event.key === null) listener();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      listeners.delete(listener);
+      window.removeEventListener("storage", onStorage);
+    };
+  }
+
+  return { read, write, subscribe, getServerSnapshot: () => empty };
+}
+
+const CODE = /^[A-Z0-9][A-Z0-9-]{2,39}$/;
+const EMPTY_CODES: string[] = [];
+
+function codeList(limit: number) {
+  return (value: unknown): string[] =>
+    Array.isArray(value)
+      ? [...new Set(value.filter((item): item is string => typeof item === "string" && CODE.test(item)))].slice(0, limit)
+      : EMPTY_CODES;
+}
+
+const followedStore = createJsonStore("licitafoco:seguidas", codeList(FOLLOW_LIMIT), EMPTY_CODES);
+const discardedStore = createJsonStore("licitafoco:descartadas", codeList(DISCARD_LIMIT), EMPTY_CODES);
+
+export type SavedSearch = { href: string; label: string };
+const EMPTY_SEARCHES: SavedSearch[] = [];
+const searchesStore = createJsonStore(
+  "licitafoco:busquedas",
+  (value): SavedSearch[] =>
+    Array.isArray(value)
+      ? value
+          .filter(
+            (item): item is SavedSearch =>
+              Boolean(item) &&
+              typeof item.href === "string" &&
+              item.href.startsWith("/?") &&
+              item.href.length <= 600 &&
+              typeof item.label === "string",
+          )
+          .slice(0, SEARCH_LIMIT)
+      : EMPTY_SEARCHES,
+  EMPTY_SEARCHES,
+);
+
+export function useFollowed(): string[] {
+  return useSyncExternalStore(followedStore.subscribe, followedStore.read, followedStore.getServerSnapshot);
+}
+
+/** Sigue o deja de seguir; devuelve `false` si se alcanzó el máximo. */
+export function toggleFollowed(code: string): boolean {
+  const current = followedStore.read();
+  if (current.includes(code)) {
+    followedStore.write(current.filter((item) => item !== code));
+    return true;
+  }
+  if (current.length >= FOLLOW_LIMIT) return false;
+  followedStore.write([code, ...current]);
+  return true;
+}
+
+export function useDiscarded(): string[] {
+  return useSyncExternalStore(discardedStore.subscribe, discardedStore.read, discardedStore.getServerSnapshot);
+}
+
+export function toggleDiscarded(code: string) {
+  const current = discardedStore.read();
+  discardedStore.write(current.includes(code) ? current.filter((item) => item !== code) : [code, ...current].slice(0, DISCARD_LIMIT));
+}
+
+export function clearDiscarded() {
+  discardedStore.write(EMPTY_CODES);
+}
+
+export function useRecentSearches(): SavedSearch[] {
+  return useSyncExternalStore(searchesStore.subscribe, searchesStore.read, searchesStore.getServerSnapshot);
+}
+
+export function rememberSearch(search: SavedSearch) {
+  const current = searchesStore.read().filter((item) => item.href !== search.href);
+  searchesStore.write([search, ...current].slice(0, SEARCH_LIMIT));
+}
+
+export function forgetSearches() {
+  searchesStore.write(EMPTY_SEARCHES);
+}
+
+const VISIT_KEY = "licitafoco:ultima-visita";
+const SESSION_KEY = "licitafoco:visita-anterior";
+let previousVisit: string | null | undefined;
+
+/**
+ * Fecha de la visita anterior (G-2). Se fija una vez por sesión de navegador, de modo que las
+ * novedades siguen marcadas mientras se navega; la próxima sesión compara contra esta visita.
+ */
+function readPreviousVisit(): string | null {
+  if (previousVisit !== undefined) return previousVisit;
+  try {
+    const session = window.sessionStorage.getItem(SESSION_KEY);
+    if (session !== null) {
+      previousVisit = session || null;
+    } else {
+      const stored = window.localStorage.getItem(VISIT_KEY);
+      previousVisit = stored && !Number.isNaN(Date.parse(stored)) ? stored : null;
+      window.sessionStorage.setItem(SESSION_KEY, previousVisit ?? "");
+      window.localStorage.setItem(VISIT_KEY, new Date().toISOString());
+    }
+  } catch {
+    previousVisit = null;
+  }
+  return previousVisit;
+}
+
+const noopSubscribe = () => () => undefined;
+
+export function usePreviousVisit(): string | null {
+  return useSyncExternalStore(noopSubscribe, readPreviousVisit, () => null);
+}
