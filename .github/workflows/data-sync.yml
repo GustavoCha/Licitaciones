@@ -34,11 +34,28 @@ jobs:
       SYNC_REQUEST_TIMEOUT_MS: "10000"
       # Un reintento inmediato; luego el cooldown persistente reprograma el código.
       SYNC_RETRY_ATTEMPTS: "1"
-      SYNC_DETAIL_REFRESH_HOURS: "12"
+      # B-2: el listado "activas" (1 solicitud) actualiza estado y cierre cada hora y marca para
+      # detalle sólo lo que cambió. El detalle completo se refresca por antigüedad cada 72 h; si
+      # el listado falla en una ejecución, se usa el refresco corto de respaldo (12 h).
+      SYNC_USE_ACTIVE_LISTING: "true"
+      SYNC_ACTIVE_LISTING_TIMEOUT_MS: "45000"
+      SYNC_DETAIL_REFRESH_HOURS: "72"
+      SYNC_FALLBACK_REFRESH_HOURS: "12"
+      # B-6: copia cruda sin datos personales. Desactivada por defecto (ver PRODUCT_DECISIONS.md).
+      SYNC_STORE_RAW: "false"
+      SYNC_RAW_RETENTION_DAYS: "14"
+      # Tras 8 intentos fallidos el código queda "abandoned" y deja de reintentarse.
+      SYNC_MAX_ENRICHMENT_ATTEMPTS: "8"
+      # Bloqueo en base de datos > timeout del job: evita ejecuciones solapadas (cron y manual).
+      SYNC_LOCK_TTL_SECONDS: "2400"
       DATA_RETENTION_DAYS: "30"
+      SYNC_STUB_RETENTION_DAYS: "14"
+      # Opcional: invalida la caché de la app tras una carga útil (POST /api/revalidate).
+      REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
+      SITE_URL: ${{ vars.SITE_URL }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm

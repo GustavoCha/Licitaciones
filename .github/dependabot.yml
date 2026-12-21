@@ -1,0 +1,27 @@
+# Actualizaciones de dependencias (seguridad y mantenimiento). Las acciones de GitHub están
+# fijadas por SHA; Dependabot propone el nuevo SHA con su versión en el comentario.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "08:00"
+      timezone: America/Santiago
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "deps"
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "08:00"
+      timezone: America/Santiago
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "ci"
