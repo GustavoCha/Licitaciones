@@ -1,0 +1,5 @@
+{"Cantidad":1,"Version":"v1","Listado":[{"CodigoExterno":"9003-7-LP26","Nombre":"Mantención de áreas verdes","CodigoEstado":5,"Estado":"Publicada",
+"Tipo":"LP","Moneda":"CLP","VisibilidadMonto":0,"MontoEstimado":150000000,"Estimacion":2,
+"Comprador":{"CodigoOrganismo":"7001","NombreOrganismo":"Servicio de Ejemplo","ComunaUnidad":"Temuco","RegionUnidad":"Región de La Araucanía"},
+"Fechas":{"FechaPublicacion":"2026-12-20T12:00:00","FechaCierre":"2027-01-10T15:00:00"},
+"Items":{"Cantidad":1,"Listado":[{"Correlativo":1,"CodigoProducto":70111703,"CodigoCategoria":"70111700","Categoria":"Parques y jardines","NombreProducto":"Mantención de áreas verdes","Cantidad":1,"UnidadMedida":"Global"}]}}]}

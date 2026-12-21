@@ -1,0 +1,6 @@
+{"Cantidad":1,"Version":"v1","Listado":[{"CodigoExterno":"9006-4-LQ26","Nombre":null,"CodigoEstado":"8","Estado":null,
+"Tipo":"lq","Moneda":"usd","MontoEstimado":"12000.75","Comprador":null,
+"Fechas":{"FechaPublicacion":"2026-12-17T16:45:00.123","FechaCierre":"2026-12-20T15:00:00","FechaAdjudicacion":"2026-12-21T09:00:00"},
+"Adjudicacion":{"Tipo":1,"Fecha":"2026-12-21T09:00:00","Numero":"1234","NumeroOferentes":1,"UrlActa":"https://www.mercadopublico.cl/Procurement/Modules/RFB/StepsProcessAward/PreviewAwardAct.aspx?qs=ejemplo"},
+"Items":{"Listado":[{"Correlativo":"1","CodigoProducto":"43211503","NombreProducto":"Computador portátil","Cantidad":"10",
+"Adjudicacion":{"RutProveedor":"11.111.111-1","NombreProveedor":"Persona Natural Ficticia","CantidadAdjudicada":"10","MontoUnitario":1200}}]}}]}

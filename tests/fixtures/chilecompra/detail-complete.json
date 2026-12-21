@@ -1,0 +1,27 @@
+{"Cantidad":1,"FechaCreacion":"2026-12-21T10:00:00.000","Version":"v1","Listado":[{
+"CodigoExterno":"9001-10-LE26","Nombre":"Servicio de aseo industrial para oficinas","CodigoEstado":5,
+"Descripcion":"Contratación del servicio de <b>aseo industrial</b> y sanitización de dependencias municipales.",
+"Estado":"Publicada","Comprador":{"CodigoOrganismo":"7248","NombreOrganismo":"Municipalidad de Ejemplo","RutUnidad":"69.000.000-0",
+"CodigoUnidad":"2261","NombreUnidad":"Dirección de Administración y Finanzas","DireccionUnidad":"Av. Ejemplo 123","ComunaUnidad":"Valparaíso",
+"RegionUnidad":"Región de Valparaíso","RutUsuario":"11.111.111-1","CodigoUsuario":"999","NombreUsuario":"Persona Ficticia","CargoUsuario":"Analista"},
+"DiasCierreLicitacion":"9","Informada":0,"CodigoTipo":1,"Tipo":"LE","TipoConvocatoria":"1","Moneda":"CLP","Etapas":1,"EstadoEtapas":"0",
+"TomaRazon":"0","EstadoPublicidadOfertas":1,"JustificacionPublicidad":"","Contrato":"1","Obras":"0","CantidadReclamos":2,
+"Fechas":{"FechaCreacion":"2026-12-18T09:00:00","FechaCierre":"2026-12-30T15:00:00","FechaInicio":"2026-12-21T09:00:00",
+"FechaFinal":"2026-12-23T18:00:00","FechaPubRespuestas":"2026-12-24T18:00:00","FechaActoAperturaTecnica":"2026-12-30T15:01:00",
+"FechaActoAperturaEconomica":"2026-12-30T15:01:00","FechaPublicacion":"2026-12-21T09:30:00","FechaAdjudicacion":null,
+"FechaEstimadaAdjudicacion":"2027-01-15T18:00:00","FechaSoporteFisico":null,"FechaTiempoEvaluacion":null,"FechaEstimadaFirma":"2027-01-22T18:00:00",
+"FechasUsuario":null,"FechaVisitaTerreno":"2026-12-22T10:00:00","FechaEntregaAntecedentes":null},
+"UnidadTiempoEvaluacion":2,"DireccionVisita":"Av. Ejemplo 123, Valparaíso","DireccionEntrega":"","Estimacion":1,"FuenteFinanciamiento":"",
+"VisibilidadMonto":1,"MontoEstimado":24000000,"Tiempo":null,"Modalidad":1,"TipoPago":"2",
+"NombreResponsablePago":"Persona Ficticia Pago","EmailResponsablePago":"pago@example.invalid",
+"NombreResponsableContrato":"Persona Ficticia Contrato","EmailResponsableContrato":"contrato@example.invalid","FonoResponsableContrato":"+56 2 0000 0000",
+"ProhibicionContratacion":"","SubContratacion":"0","UnidadTiempoDuracionContrato":4,"TiempoDuracionContrato":"12","TipoDuracionContrato":" ",
+"JustificacionMontoEstimado":"","ObservacionContract":null,"ExtensionPlazo":1,"EsBaseTipo":0,"UnidadTiempoContratoLicitacion":"4",
+"ValorTiempoRenovacion":"0","PeriodoTiempoRenovacion":" ","EsRenovable":0,
+"Adjudicacion":null,
+"Items":{"Cantidad":2,"Listado":[
+{"Correlativo":1,"CodigoProducto":76111501,"CodigoCategoria":"76111500","Categoria":"Servicios de limpieza de edificios / Servicios de limpieza de edificios y oficinas",
+"NombreProducto":"Servicio de limpieza de edificios","Descripcion":"Aseo diario de oficinas","UnidadMedida":"Mes","Cantidad":12,"Adjudicacion":null},
+{"Correlativo":2,"CodigoProducto":47131700,"CodigoCategoria":"47131700","Categoria":"Suministros de aseo",
+"NombreProducto":"Productos de aseo","Descripcion":"Insumos de sanitización","UnidadMedida":"Global","Cantidad":1,"Adjudicacion":null}
+]}}]}

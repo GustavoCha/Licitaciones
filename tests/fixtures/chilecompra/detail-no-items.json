@@ -1,0 +1,5 @@
+{"Cantidad":1,"Version":"v1","Listado":[{"CodigoExterno":"9005-1-LE26","Nombre":"Consultoría en gestión de riesgos","CodigoEstado":5,"Estado":"Publicada",
+"Tipo":"LE","Moneda":"UTM","VisibilidadMonto":1,"MontoEstimado":"450,5",
+"Comprador":{"CodigoOrganismo":"7003","NombreOrganismo":"Gobierno Regional de Ejemplo","ComunaUnidad":"Antofagasta","RegionUnidad":"Región de Antofagasta"},
+"Fechas":{"FechaPublicacion":"2026-12-21T11:00:00","FechaCierre":"2027-01-04T15:00:00"},
+"Items":{"Cantidad":0,"Listado":[]}}]}

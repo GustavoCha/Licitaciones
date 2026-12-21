@@ -1,6 +1,8 @@
 export type RubricRef = {
   slug: string;
   name: string;
+  /** Código UNSPSC que disparó la clasificación (L-4, "por qué aparece"). */
+  matchedCode?: string | null;
 };
 
 export type CategoryRef = {
@@ -19,6 +21,65 @@ export type TenderItem = {
   unitOfMeasure: string | null;
 };
 
+/** Fechas clave documentadas en `Fechas.*` del diccionario oficial (sólo las informadas). */
+export type TenderKeyDates = Partial<{
+  questionsStart: string;
+  questionsEnd: string;
+  answersPublished: string;
+  siteVisit: string;
+  documentsDelivery: string;
+  technicalOpening: string;
+  economicOpening: string;
+  estimatedAward: string;
+  awardedAt: string;
+  estimatedSigning: string;
+}>;
+
+/** Condiciones documentadas en el diccionario oficial (códigos, no texto libre). */
+export type TenderConditions = Partial<{
+  estimationType: number;
+  paymentModality: number;
+  contractDuration: number;
+  contractDurationUnit: number;
+  renewable: boolean;
+  subcontracting: boolean;
+  stages: number;
+  deadlineExtension: boolean;
+  complaints: number;
+  siteVisitAddress: string;
+  buyingUnit: string;
+}>;
+
+/** Adjudicación a nivel de licitación (sin datos de proveedores, que pueden ser personas). */
+export type TenderAward = Partial<{
+  date: string;
+  number: string;
+  /** NumeroOferentes: cantidad de ofertas recibidas. */
+  bidders: number;
+  actUrl: string;
+}>;
+
+export type TenderEventKind =
+  | "closing_extended"
+  | "closing_changed"
+  | "status_changed"
+  | "amount_changed"
+  | "items_changed"
+  | "awarded"
+  | "revoked";
+
+export type TenderEvent = {
+  kind: TenderEventKind;
+  field: string | null;
+  oldValue: string | null;
+  newValue: string | null;
+  detectedAt: string;
+  source: string;
+};
+
+/** Cambio reciente resumido para el listado (uno por tipo, últimos 7 días). */
+export type RecentEvent = { kind: TenderEventKind; detectedAt: string };
+
 export type Tender = {
   id: string;
   externalCode: string;
@@ -34,17 +95,37 @@ export type Tender = {
   publishedAt: string;
   closingAt: string | null;
   estimatedAmount: number | null;
+  /** 1 = el organismo publica el monto; 0 = no lo publica; null = no informado. */
+  amountVisibility: 0 | 1 | null;
   currency: string | null;
   officialUrl: string | null;
-  enrichmentStatus: "pending" | "complete" | "partial" | "failed";
+  enrichmentStatus: "pending" | "complete" | "partial" | "failed" | "abandoned";
   rubrics: RubricRef[];
   categories: CategoryRef[];
   items?: TenderItem[];
   lastSyncedAt: string;
+  firstSeenAt?: string | null;
+  keyDates?: TenderKeyDates;
+  conditions?: TenderConditions;
+  award?: TenderAward | null;
+  events?: TenderEvent[];
+  recentEvents?: RecentEvent[];
+  /** Extracto con coincidencias marcadas entre \u0002 y \u0003 (Q-3). */
+  snippet?: string | null;
+  /** Campos donde coincidió la búsqueda: title, items, description, organization, code. */
+  matchedFields?: string[];
+  rank?: number | null;
 };
 
-export const SORT_VALUES = ["recent", "closing", "amount_desc", "amount_asc"] as const;
+export const SORT_VALUES = ["relevance", "recent", "closing", "amount_desc", "amount_asc"] as const;
 export type SortValue = (typeof SORT_VALUES)[number];
+
+export const VIGENCIA_VALUES = ["abiertas", "cierran-hoy", "cierran-48h"] as const;
+export type VigenciaValue = (typeof VIGENCIA_VALUES)[number];
+
+export const PAGE_SIZE_VALUES = [25, 50] as const;
+export const VIEW_VALUES = ["tarjetas", "tabla"] as const;
+export type ViewValue = (typeof VIEW_VALUES)[number];
 
 export type TenderFilters = {
   q?: string;
@@ -63,6 +144,10 @@ export type TenderFilters = {
   publishedTo: string;
   closingFrom?: string;
   closingTo?: string;
+  vigencia?: VigenciaValue;
+  withAmount?: boolean;
+  /** Novedades desde la última visita (G-2): primera vez vista por LicitaFoco después de esta fecha. */
+  seenAfter?: string;
   sort: SortValue;
   page: number;
   pageSize: number;
@@ -75,15 +160,48 @@ export type TenderSearchResult = {
   pageSize: number;
 };
 
+export type SimilarTender = {
+  externalCode: string;
+  title: string;
+  organizationName: string | null;
+  region: string | null;
+  closingAt: string | null;
+  estimatedAmount: number | null;
+  amountVisibility: 0 | 1 | null;
+  currency: string | null;
+};
+
+export type ExportRow = {
+  externalCode: string;
+  title: string;
+  status: string;
+  tenderType: string | null;
+  organizationName: string | null;
+  region: string | null;
+  commune: string | null;
+  publishedAt: string;
+  closingAt: string | null;
+  estimatedAmount: number | null;
+  currency: string | null;
+  amountVisibility: 0 | 1 | null;
+  rubrics: string | null;
+  officialUrl: string | null;
+};
+
+export type SuggestionKind = "organismo" | "comuna" | "categoria";
+
 export type DashboardMetrics = {
   recent: number;
   open: number;
   closingSoon: number;
+  closingToday: number;
+  publishedToday: number;
 };
 
 export type FilterOption = {
   value: string;
   label: string;
+  count?: number;
 };
 
 export type FilterOptions = {
@@ -98,8 +216,11 @@ export type FilterOptions = {
 };
 
 export type SyncStatus = {
+  /** Última ejecución útil (success o partial). */
   lastSuccessfulAt: string | null;
+  lastFullSuccessAt?: string | null;
   lastAttemptAt: string | null;
+  lastFinishedAt?: string | null;
   status: "success" | "partial" | "failed" | "running" | "never";
 };
 
@@ -111,5 +232,7 @@ export type DashboardData = {
   options: FilterOptions;
   sync: SyncStatus;
   mode: DataMode;
+  /** Mensaje seguro para el usuario; el detalle técnico sólo queda en los logs del servidor. */
   errorMessage?: string;
+  incidentId?: string;
 };

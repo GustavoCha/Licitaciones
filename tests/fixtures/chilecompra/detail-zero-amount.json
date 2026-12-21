@@ -1,0 +1,5 @@
+{"Cantidad":1,"Version":"v1","Listado":[{"CodigoExterno":"9004-2-L126","Nombre":"Compra de resmas de papel","CodigoEstado":5,"Estado":"Publicada",
+"Tipo":"L1","Moneda":"CLF","VisibilidadMonto":1,"MontoEstimado":0,
+"Comprador":{"CodigoOrganismo":"7002","NombreOrganismo":"Hospital de Ejemplo","ComunaUnidad":"Talca","RegionUnidad":"Región del Maule"},
+"Fechas":{"FechaPublicacion":"2026-12-19T08:15:00","FechaCierre":"2026-12-26T15:00:00"},
+"Items":{"Cantidad":1,"Listado":[{"Correlativo":1,"CodigoProducto":14111507,"CodigoCategoria":"14111500","Categoria":"Papel de imprenta y papel de escribir","NombreProducto":"Papel para impresora","Cantidad":200,"UnidadMedida":"Resma"}]}}]}

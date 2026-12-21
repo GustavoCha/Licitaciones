@@ -6,6 +6,7 @@ import {
   type RawTenderDetail,
   type RawTenderListItem,
 } from "@/lib/chilecompra/schemas";
+import type { TenderAward, TenderConditions, TenderKeyDates } from "@/lib/types";
 
 const STATUS_BY_CODE: Record<number, string> = {
   5: "Publicada",
@@ -54,12 +55,123 @@ export type NormalizedTender = {
   published_at: string;
   closing_at: string | null;
   estimated_amount: number | null;
+  /** VisibilidadMonto oficial: 1 publica el monto, 0 no lo publica, null no informado. */
+  amount_visibility: 0 | 1 | null;
   currency: string | null;
   official_url: string;
   enrichment_status: "complete" | "partial";
   detail_hash: string;
   items: NormalizedItem[];
+  /** Fechas clave informadas (claves en camelCase, ISO UTC). */
+  key_dates: TenderKeyDates;
+  /** Condiciones documentadas, como códigos del diccionario oficial. */
+  conditions: TenderConditions;
+  /** Adjudicación a nivel de licitación; nunca datos de proveedores. */
+  award: TenderAward | null;
 };
+
+const KEY_DATE_FIELDS: Array<[keyof TenderKeyDates, string]> = [
+  ["questionsStart", "FechaInicio"],
+  ["questionsEnd", "FechaFinal"],
+  ["answersPublished", "FechaPubRespuestas"],
+  ["siteVisit", "FechaVisitaTerreno"],
+  ["documentsDelivery", "FechaEntregaAntecedentes"],
+  ["technicalOpening", "FechaActoAperturaTecnica"],
+  ["economicOpening", "FechaActoAperturaEconomica"],
+  ["estimatedAward", "FechaEstimadaAdjudicacion"],
+  ["awardedAt", "FechaAdjudicacion"],
+  ["estimatedSigning", "FechaEstimadaFirma"],
+];
+
+function codeInRange(value: unknown, min: number, max: number): number | undefined {
+  const number = toNumber(value);
+  return number !== null && Number.isInteger(number) && number >= min && number <= max ? number : undefined;
+}
+
+function flag(value: unknown): boolean | undefined {
+  const number = toNumber(value);
+  return number === 1 ? true : number === 0 ? false : undefined;
+}
+
+function compact<T extends Record<string, unknown>>(value: T): Partial<T> {
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined && item !== null)) as Partial<T>;
+}
+
+export function normalizeKeyDates(fechas: Record<string, unknown> | null | undefined): TenderKeyDates {
+  const result: TenderKeyDates = {};
+  for (const [key, field] of KEY_DATE_FIELDS) {
+    const iso = parseChileCompraDate(fechas?.[field]);
+    if (iso) result[key] = iso;
+  }
+  return result;
+}
+
+export function normalizeConditions(raw: RawTenderDetail): TenderConditions {
+  const duration = toNumber(raw.TiempoDuracionContrato);
+  return compact({
+    estimationType: codeInRange(raw.Estimacion, 1, 3),
+    paymentModality: codeInRange(raw.Modalidad, 1, 10),
+    contractDuration: duration !== null && duration > 0 && duration < 10_000 ? duration : undefined,
+    contractDurationUnit: codeInRange(raw.UnidadTiempoDuracionContrato, 1, 5),
+    renewable: flag(raw.EsRenovable),
+    subcontracting: flag(raw.SubContratacion),
+    stages: codeInRange(raw.Etapas, 1, 10),
+    deadlineExtension: flag(raw.ExtensionPlazo),
+    complaints: codeInRange(raw.CantidadReclamos, 0, 100_000),
+    siteVisitAddress: sanitizeText(raw.DireccionVisita, 300) ?? undefined,
+    buyingUnit: sanitizeText(raw.Comprador?.NombreUnidad, 300) ?? undefined,
+  }) as TenderConditions;
+}
+
+const OFFICIAL_HOST = /^https:\/\/([a-z0-9-]+\.)*mercadopublico\.cl\//i;
+
+export function normalizeAward(award: RawTenderDetail["Adjudicacion"]): TenderAward | null {
+  if (!award) return null;
+  const actUrl = sanitizeText(award.UrlActa, 500);
+  const result = compact({
+    date: parseChileCompraDate(award.Fecha) ?? undefined,
+    number: sanitizeText(award.Numero, 100) ?? undefined,
+    bidders: codeInRange(award.NumeroOferentes, 0, 100_000),
+    actUrl: actUrl && OFFICIAL_HOST.test(actUrl) ? actUrl : undefined,
+  }) as TenderAward;
+  return Object.keys(result).length ? result : null;
+}
+
+/**
+ * Campos con datos personales que nunca se persisten (AGENTS.md): funcionarios, responsables de
+ * pago o contrato y proveedores adjudicados (que pueden ser personas naturales).
+ */
+const PERSONAL_KEY = /^(rut|codigo|nombre|cargo)usuario$|email|fono|telefono|^nombreresponsable|^rutproveedor$|^nombreproveedor$/i;
+
+/** Copia del detalle sin datos personales, para la copia cruda opcional (B-6). */
+export function sanitizeRawDetail(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => sanitizeRawDetail(item));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .filter(([key]) => !PERSONAL_KEY.test(key))
+        .map(([key, item]) => [key, sanitizeRawDetail(item)]),
+    );
+  }
+  return value;
+}
+
+/**
+ * D-3: un monto oculto, ausente, cero o negativo es desconocido (`null`), nunca cero.
+ * `VisibilidadMonto = 0` distingue "no publicado por el organismo" de "no informado".
+ */
+export function normalizeAmount(
+  visibilityValue: unknown,
+  amountValue: unknown,
+): { estimated_amount: number | null; amount_visibility: 0 | 1 | null } {
+  const visibilityNumber = toNumber(visibilityValue);
+  const amount_visibility = visibilityNumber === 0 ? 0 : visibilityNumber === 1 ? 1 : null;
+  const amount = toNumber(amountValue);
+  return {
+    amount_visibility,
+    estimated_amount: amount_visibility === 0 || amount === null || amount <= 0 ? null : amount,
+  };
+}
 
 function rawString(value: unknown): string | null {
   if (value === null || value === undefined) return null;
@@ -192,8 +304,7 @@ export function normalizeDetail(value: unknown): NormalizedTender | null {
   if (!publishedAt) return null;
   const closingAt =
     parseChileCompraDate(raw.Fechas?.FechaCierre) ?? parseChileCompraDate(raw.FechaCierre);
-  const visibleAmount = toNumber(raw.VisibilidadMonto);
-  const amount = visibleAmount === 0 ? null : toNumber(raw.MontoEstimado);
+  const amount = normalizeAmount(raw.VisibilidadMonto, raw.MontoEstimado);
   const currencyText = sanitizeText(raw.Moneda, 10)?.toUpperCase() ?? null;
   const currency = currencyText && /^[A-Z]{3}$/.test(currencyText) ? currencyText : null;
   const seenItemCodes = new Set<string>();
@@ -227,11 +338,15 @@ export function normalizeDetail(value: unknown): NormalizedTender | null {
     commune: sanitizeText(raw.Comprador?.ComunaUnidad, 200),
     published_at: publishedAt,
     closing_at: closingAt,
-    estimated_amount: amount,
+    estimated_amount: amount.estimated_amount,
+    amount_visibility: amount.amount_visibility,
     currency,
     official_url: officialTenderUrl(externalCode),
     enrichment_status: items.length > 0 ? ("complete" as const) : ("partial" as const),
     items,
+    key_dates: normalizeKeyDates(raw.Fechas as Record<string, unknown> | null | undefined),
+    conditions: normalizeConditions(raw),
+    award: normalizeAward(raw.Adjudicacion),
   };
   return {
     ...normalizedWithoutHash,

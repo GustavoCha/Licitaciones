@@ -10,14 +10,27 @@ const schema = z.object({
   DEMO_MODE: z.enum(["true", "false"]).optional().default("false"),
   SITE_URL: optionalUrl,
   SYNC_LOOKBACK_DAYS: z.coerce.number().int().min(1).max(30).default(3),
-  SYNC_PUBLICATION_WINDOW_DAYS: z.coerce.number().int().min(1).max(30).default(7),
   SYNC_REQUEST_BUDGET: z.coerce.number().int().min(10).max(9999).default(300),
   SYNC_CONCURRENCY: z.coerce.number().int().min(1).max(5).default(1),
   SYNC_REQUEST_INTERVAL_MS: z.coerce.number().int().min(250).max(10_000).default(3000),
   SYNC_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(10_000),
+  SYNC_ACTIVE_LISTING_TIMEOUT_MS: z.coerce.number().int().min(5000).max(120_000).default(45_000),
   SYNC_RETRY_ATTEMPTS: z.coerce.number().int().min(0).max(5).default(1),
-  SYNC_DETAIL_REFRESH_HOURS: z.coerce.number().int().min(1).max(168).default(12),
+  // Con el listado de activas, estado y cierre se revisan cada hora; el detalle completo
+  // se refresca por antigüedad sólo cada SYNC_DETAIL_REFRESH_HOURS.
+  SYNC_DETAIL_REFRESH_HOURS: z.coerce.number().int().min(1).max(168).default(72),
+  // Si el listado de activas falla en una ejecución, se vuelve al refresco por antigüedad corto.
+  SYNC_FALLBACK_REFRESH_HOURS: z.coerce.number().int().min(1).max(168).default(12),
+  SYNC_USE_ACTIVE_LISTING: z.enum(["true", "false"]).optional().default("true"),
+  SYNC_MAX_ENRICHMENT_ATTEMPTS: z.coerce.number().int().min(2).max(50).default(8),
+  SYNC_LOCK_TTL_SECONDS: z.coerce.number().int().min(60).max(7200).default(2400),
+  SYNC_STORE_RAW: z.enum(["true", "false"]).optional().default("false"),
+  SYNC_RAW_RETENTION_DAYS: z.coerce.number().int().min(1).max(30).default(14),
+  SYNC_STUB_RETENTION_DAYS: z.coerce.number().int().min(2).max(365).default(14),
+  SYNC_STALE_AFTER_HOURS: z.coerce.number().min(0.5).max(72).default(2),
   DATA_RETENTION_DAYS: z.coerce.number().int().min(7).max(3650).default(30),
+  // Secreto compartido entre el ETL y /api/revalidate. Opcional: sin él no se revalida.
+  REVALIDATE_SECRET: z.string().min(32).optional().or(z.literal("")),
 });
 
 export type AppEnv = z.infer<typeof schema>;
