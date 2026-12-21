@@ -1,0 +1,118 @@
+# Migraciones
+
+Las migraciones viven en `supabase/migrations/` y se aplican en orden de nombre. Ninguna borra licitaciones ni ítems. Una migración aplicada **no se edita**: un cambio posterior va en un archivo nuevo, y la prueba DB1 "las migraciones nuevas van después de las aplicadas" vigila el orden.
+
+## Estado en el proyecto Supabase (21-dic-2026)
+
+| Versión | Archivo | Aplicada en Supabase | Probada con PGlite |
+| --- | --- | --- | --- |
+| 202612180001 | `initial_schema` | Sí (antes de esta iteración) | Sí, como base |
+| 202612180002 | `hourly_sync_and_classification` | Sí (antes de esta iteración) | Sí, como base |
+| 202612210001 | `phase0_security_and_data_quality` | Sí | DB0 (18 pruebas) |
+| 202612210002 | `change_detection` | Sí | DB1 |
+| 202612210003 | `search_and_public_api` | Sí | DB1 |
+| 202612210004 | `tender_updated_at` | Sí | DB1 |
+| 202612210005 | `search_snippet_source` | Sí | DB1 (24 pruebas en total) |
+
+Cada migración quedó registrada en `supabase_migrations.schema_migrations`, así que `supabase db push` no las vuelve a aplicar.
+
+## Cómo aplicar
+
+Con Supabase CLI:
+
+```powershell
+supabase link --project-ref TU_PROJECT_REF
+supabase db push
+```
+
+Sin CLI, cada archivo se aplica en una sola transacción, en orden:
+
+```powershell
+psql "$env:DATABASE_URL" -1 -v ON_ERROR_STOP=1 -f supabase/migrations/202612210001_phase0_security_and_data_quality.sql
+# … 0002, 0003, 0004, 0005
+psql "$env:DATABASE_URL" -c "insert into supabase_migrations.schema_migrations(version, name, statements) values ('202612210001','phase0_security_and_data_quality','{}') on conflict do nothing"
+psql "$env:DATABASE_URL" -c "notify pgrst, 'reload schema'"
+```
+
+Con `psql -c`, usa sólo ASCII en los literales: en Windows, los acentos dentro de `-c` fallan con "invalid byte sequence".
+
+Para probar todas las migraciones sin Docker:
+
+```powershell
+npm run test:db   # PGlite en memoria con las migraciones reales, 42 pruebas
+```
+
+## Detalle por migración
+
+### 202612210001 · Fase 0: seguridad y calidad de datos
+
+- **Hallazgos:** S-1, S-4, D-3, D-4, D-5/B-8, D-12, F-2, F-12 y D-2 (ejecuciones superpuestas).
+- **Hace:**
+  - **Esquema privado.** Crea el esquema `private`, que PostgREST no expone, junto con `private.sync_lock`.
+  - **Calidad de datos.** Agrega `amount_visibility` y el estado `abandoned`.
+  - **Montos.** Convierte `estimated_amount = 0` en `NULL`.
+  - **Ventana pública exacta.** Crea `public_window_start/end` e `is_publicly_visible`.
+  - **Permisos de `anon` y `authenticated`.** Les revoca el acceso a todas las tablas y los privilegios por defecto. Deja políticas RLS con la regla temporal como defensa en profundidad.
+  - **RPC públicas.** Las redefine como `SECURITY DEFINER` con `search_path = ''`.
+  - **ETL.** Crea `acquire_sync_lock`, `release_sync_lock` y `close_orphan_sync_runs`.
+  - **Limpieza.** Amplía `cleanup_old_tenders` para borrar stubs sin publicación.
+- **Impacto:** el cambio de 0 a `NULL` es intencional y no es reversible, porque 0 nunca fue un monto conocido. `amount_visibility` queda `NULL` hasta el siguiente detalle de cada licitación.
+- **Recuperación:** las funciones anteriores pueden recrearse desde 0001 y 0002. Volver a abrir las tablas a `anon` no se recomienda.
+
+### 202612210002 · Detección de cambios e ingesta incremental
+
+- **Hallazgos:** B-2 a B-6 y B-9.
+- **Hace:**
+  - **Nuevas columnas en `tenders`:** `key_dates`, `conditions`, `award` e `items_text`.
+  - **`public.tender_events`.** Tabla con índice único para no duplicar eventos y sin acceso para `anon`.
+  - **`private.tender_raw`.** Tabla opcional para la copia cruda.
+  - **`ingest_tender`.** Ahora retorna `jsonb` (antes `uuid`). No escribe nada si el hash no cambió, hace UPSERT de ítems por `(tender_id, external_item_code)` y registra los eventos.
+  - **Funciones nuevas:** `apply_listing_snapshot`, `mark_vanished_tenders` y `cleanup_raw_payloads`.
+- **Compatibilidad:** se hace `drop` y `create` de `ingest_tender` porque cambia el tipo de retorno. El ETL anterior ignora el valor retornado. Se verificó con el Action del 21-dic-2026 a las 19:02 UTC, que corrió con el código viejo: 285 actualizaciones sin errores de esquema.
+- **Recuperación:** las columnas y tablas nuevas pueden quedar aunque no se usen. Para volver al comportamiento anterior, se recrea `ingest_tender` desde 0001.
+
+### 202612210003 · Búsqueda en español y API pública
+
+- **Hallazgos:** D-9, D-10, D-11, Q-1 a Q-4, G-1, G-6, UX-4 y SEO.
+- **Hace:**
+  - **Extensión y configuración.** Activa `unaccent` y crea la configuración `public.es_unaccent`.
+  - **Documento de búsqueda.** Reemplaza la columna generada `search_document` con pesos A–D, y su índice GIN.
+  - **Núcleo de búsqueda.** Crea `private.tender_search`.
+  - **`search_tenders`.** Nueva firma, que agrega `p_vigencia`, `p_with_amount` y `p_seen_after`, todos con valor por defecto.
+  - **Funciones nuevas:** `export_tenders`, `get_tenders_by_codes`, `get_similar_tenders`, `get_filter_suggestions` y `get_sitemap_entries`.
+  - **Funciones redefinidas:** `get_filter_options` y `get_tender_detail`.
+- **Impacto:** reescribe la tabla `tenders` una vez al regenerar la columna. Con ~3.000 filas tomó segundos.
+- **Compatibilidad con el frontend anterior:** se verificó el 21-dic-2026 con la clave publicable. Las cuatro llamadas RPC del código de `HEAD` (`search_tenders` con sus 19 parámetros con nombre, `get_tender_metrics`, `get_filter_options` y `get_sync_status`) responden 200. Hay dos diferencias:
+  - `search_tenders` ya no entrega `description`; el frontend anterior no la mostraba.
+  - `get_filter_options` entrega vacías las listas de categorías, comunas y organismos, porque esas opciones ahora van por sugerencias bajo demanda. Hasta desplegar el código nuevo, esos tres filtros aparecen vacíos en producción.
+- **Nota:** el comentario de la sección 4 de este archivo dice "F-15", pero el hallazgo correcto es F-12. No se corrigió porque la migración ya está aplicada.
+- **Recuperación:** volver a la búsqueda anterior requiere recrear `search_document` con la configuración `simple`, tal como está en 0001.
+
+### 202612210004 · `updated_at` sólo con cambios de contenido
+
+- **Hallazgos:** B-5 y D-8.
+- **Hace:**
+  - Crea `private.set_tender_updated_at()`, que compara la fila nueva con la anterior sin contar las columnas de seguimiento (`last_synced_at`, `next_enrichment_at`, intentos, etc.).
+  - Reemplaza el disparador `tenders_set_updated_at`.
+- **Verificación real:** al re-ingerir `4486-49-LE26` sin cambios, `updated_at` no se movió.
+- **Recuperación:** recrear el disparador con `public.set_updated_at()`.
+
+### 202612210005 · Extracto desde el campo que coincide
+
+- **Hallazgo:** Q-3.
+- **Hace:** `create or replace` de `private.tender_search` con la misma firma. `ts_headline` usa la descripción si coincide, luego los ítems y luego el título.
+- **Verificación real:** 50 de 50 resultados de "construccion" con el extracto marcado.
+- **Recuperación:** volver a aplicar la definición de 0003.
+
+## Verificaciones útiles después de migrar
+
+```sql
+-- Migraciones registradas
+select version, name from supabase_migrations.schema_migrations order by version;
+-- anon no lee tablas (debe fallar con permiso denegado)
+set role anon; select count(*) from public.tenders; reset role;
+-- Funciones SECURITY DEFINER sin search_path vacío (debe devolver 0 filas)
+select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname in ('public','private') and p.prosecdef
+  and not coalesce(p.proconfig, '{}') @> array['search_path=""'];
+```

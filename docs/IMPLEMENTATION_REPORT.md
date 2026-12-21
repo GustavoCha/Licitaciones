@@ -1,0 +1,206 @@
+# Informe de implementación · Fases 0 y 1
+
+Fecha: 21-dic-2026. Base: `main` en `11d4777`, integrado con `69cb5b4` (inventario de variables del equipo). Subido a `main` en commits por área. Documentos relacionados:
+
+- [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md): estado por ID.
+- [TEST_RESULTS.md](TEST_RESULTS.md): evidencia.
+- [DEPLOYMENT_CHECKLIST.md](DEPLOYMENT_CHECKLIST.md): pasos manuales.
+- [PRODUCT_DECISIONS.md](PRODUCT_DECISIONS.md): lo que no se implementó por requerir aprobación.
+
+## Resumen
+
+De los 71 hallazgos del recon:
+
+| Estado | Cantidad | IDs |
+| --- | ---: | --- |
+| ✅ Validado | 54 | D-7, B-2 y S-7 están validados en local o en el repositorio, pero aún no en producción. |
+| 🟡 Pendiente de validación | 2 | S-2, UX-8 |
+| ◐ Parcial | 7 | S-5, S-6, UX-1, L-3, L-4, L-6, G-5 |
+| ⏳ Pendiente | 6 | D-13, B-7, B-10, Q-5, UX-5, G-7 |
+| ⚖ Decisión de producto | 2 | Q-6, Q-7 |
+
+Dentro del alcance pedido para la Fase 1 quedaron sin completar:
+
+- **B-10 (Modular):** no hay un código Modular conocido para hacer la prueba.
+- **UX-5 (árbol UNSPSC):** falta un catálogo oficial en español de segmentos, familias y clases. La base sólo conoce las categorías observadas en los ítems.
+- **Parciales:** UX-1, UX-6 (el panel móvil no muestra el conteo), L-3, L-4 y G-5. Lo que falta en cada uno está detallado en el plan.
+
+La puerta de calidad final pasó completa:
+
+- lint y tipos sin errores;
+- 159/159 pruebas (117 unitarias y 42 de base de datos);
+- build correcto y `npm audit` sin vulnerabilidades;
+- Playwright: 43 aprobadas y 1 omitida, en dos corridas consecutivas.
+
+La base de datos real ya tiene las migraciones 0001–0005. El Action usa el código nuevo desde su siguiente ejecución. La web depende de la integración Git de Vercel (ver el checklist).
+
+## Qué cambió
+
+### Ingesta (ETL)
+
+- **Errores tipados** (`src/lib/chilecompra/errors.ts`):
+  - ticket inválido, que es fatal;
+  - concurrencia 10500, que se reintenta;
+  - límite de tasa;
+  - contrato de la respuesta;
+  - y un tipo nuevo, `upstream_record`, para el HTTP 500 con `Codigo 10000`, que ChileCompra devuelve siempre para ciertos códigos.
+
+  El cuerpo de las respuestas con error se interpreta, pero nunca se registra.
+- **Listado `estado=activas` en cada ejecución.** Una sola solicitud actualiza estado, cierre y nombre de todas las abiertas, registra los eventos y marca para detalle sólo lo que cambió (B-2, B-3). El re-detalle por antigüedad baja de 12 h a 72 h, con un respaldo de 12 h si el listado falla.
+- **Ingesta incremental.**
+  - Si el hash del detalle no cambió, no se reescribe nada.
+  - Los ítems se actualizan con UPSERT por un id estable.
+  - Los eventos (`closing_extended`, `status_changed`, `amount_changed`, `items_changed`, `awarded`, `revoked`) no se duplican.
+  - `updated_at` sólo avanza con cambios de contenido (migración 0004).
+- **Copia cruda saneada.** Es opcional y quita los datos personales a cualquier profundidad (B-6). Está apagada por defecto.
+- **Métricas por ejecución** en `sync_runs.metadata`:
+  - resultados (insertadas, actualizadas, sin cambios) y escrituras y detalles evitados;
+  - eventos por tipo, errores por tipo y cobertura por campo;
+  - solicitudes del run y del día;
+  - estado de la revalidación.
+- **Candado en base de datos** contra ejecuciones simultáneas, cierre de ejecuciones huérfanas y limpieza de stubs sin publicación (D-2, D-5).
+- **Revalidación de la caché** de la web tras una carga con cambios (`POST /api/revalidate`). Usa un secreto compartido, sólo se llama por https y sólo si hubo inserciones o actualizaciones.
+
+### Base de datos
+
+Ver [MIGRATIONS.md](MIGRATIONS.md).
+
+- **Acceso.** `anon` ya no lee tablas: todo pasa por RPC `SECURITY DEFINER` con `search_path` vacío y la ventana impuesta dentro de cada función.
+- **Búsqueda en español sin acentos** (`es_unaccent`), con pesos:
+
+  | Peso | Campo |
+  | --- | --- |
+  | A | título |
+  | B | ítems |
+  | C | descripción |
+  | D | organismo y código |
+
+  Admite frases, exclusiones y `or`. Entrega un extracto tomado del campo que coincide (migración 0005) y el "por qué aparece".
+- **RPC nuevas, con topes:**
+
+  | RPC | Tope |
+  | --- | --- |
+  | `export_tenders` | 1.000 filas |
+  | `get_tenders_by_codes` | 100 códigos |
+  | `get_filter_suggestions` | Sugerencias bajo demanda |
+  | `get_similar_tenders` | — |
+  | `get_sitemap_entries` | — |
+
+### Web
+
+- **Un solo formulario** para la búsqueda y los filtros, con chips, orden visible y atajos de un clic. En móvil se abre como panel emergente con la API `popover`, sin JavaScript propio.
+- **Sugerencias bajo demanda** con `<datalist>` para organismo, comuna (que depende de la región) y categoría. Las regiones van de norte a sur.
+- **Vista tabla y 25/50 por página.** Las tarjetas muestran insignias de eventos, el extracto resaltado, "Coincide en …" y acciones por fila: seguir, descartar, copiar código y compartir.
+- **Funciones sin cuenta**, guardadas en el navegador:
+  - Seguidas (`/seguidas`, máximo 100);
+  - descartadas con "Deshacer";
+  - búsquedas recientes;
+  - novedades desde la última visita.
+- **Salidas:**
+  - CSV protegido contra inyección de fórmulas;
+  - feed Atom por búsqueda;
+  - `.ics` por licitación, con alarmas;
+  - imagen Open Graph por licitación;
+  - sitemap dinámico;
+  - página `/metodologia`.
+- **Ficha.**
+  - Hitos ordenados con "Próximo hito".
+  - Condiciones: estimación, modalidad de pago, duración y subcontratación.
+  - Adjudicación sin datos personales.
+  - Cambios detectados y licitaciones similares.
+  - Acciones: Seguir, Copiar, Compartir, WhatsApp y Calendario.
+- **Correcciones de la Fase 0:**
+  - F-1: la búsqueda ya no borra los filtros.
+  - F-2: el orden de cierre deja las vencidas al final.
+  - F-3: una licitación inexistente responde 404 real.
+  - F-4: el cierre muestra la hora de Chile.
+  - F-5: "UF" en vez de "CLF".
+  - F-6: controles de 44 px.
+  - F-8: fechas en español natural.
+  - F-9: métricas honestas.
+  - F-10, L-2: urgencia por color y texto.
+  - L-7: monto oculto distinto de no informado.
+
+### Seguridad y CI
+
+- **CSP:** `connect-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, `form-action 'self'`, más HSTS y COOP.
+- **Errores:** la interfaz sólo muestra un `incidentId`, nunca el mensaje interno.
+- **Validación:** los parámetros se validan con topes en todas las rutas nuevas.
+- **GitHub Actions:** las actions están fijadas por SHA, Dependabot revisa npm y Actions cada semana, y el CI corre `npm audit` en cada push.
+- **Pruebas en Windows:** `scripts/run-vitest.mjs` corrige el fallo según la letra del disco (D-6).
+
+## Hallazgos durante la implementación
+
+1. **HTTP 500 con `Codigo 10000` de ChileCompra.** Es nuevo: el recon no lo había visto. Ciertos códigos fallan siempre con "String or binary data would be truncated", durante días.
+   - Antes consumían presupuesto con reintentos.
+   - Ahora no se reintentan en el mismo run y van al final de la cola.
+   - Al cierre hay 41 registros afectados, que no son públicos porque sin detalle no tienen fecha de publicación (decisión D).
+2. **Bug de CSS previo.** Las reglas globales `button, input, select, textarea { font: inherit }` estaban fuera de `@layer`, así que en Tailwind 4 anulaban `text-sm` y `font-medium`: los botones salían con 16 px y peso 400. Se movieron a `@layer base`.
+3. **Rangos LP y LQ.** El diccionario oficial define LP entre 1.000 y 2.000 UTM y LQ entre 2.000 y 5.000 UTM. La tabla del §4 del recon agrupaba LP como 1.000–5.000 UTM. El glosario usa el diccionario.
+4. **`updated_at` avanzaba sin cambios.** El disparador genérico lo actualizaba en cada `UPDATE`, también cuando sólo se registraba una consulta. La migración 0004 lo restringe a cambios de contenido.
+5. **El extracto no marcaba coincidencias en los ítems.** Con datos reales, "construccion" coincidía en los productos, pero el extracto salía de la descripción. Se corrigió en la migración 0005.
+6. **Compatibilidad hacia atrás.** El esquema nuevo funciona con el código anterior: se verificó con el Action real y con las RPC del frontend anterior. La web en producción queda degradada (filtros de categoría, comuna y organismo vacíos) hasta desplegar.
+
+## Desviaciones respecto del recon
+
+| Recon | Implementado | Motivo |
+| --- | --- | --- |
+| UX-6: hoja inferior con `<dialog>` | Panel con la API `popover` | Es semántica nativa, no necesita JavaScript y se degrada a un panel visible. |
+| UX-1: aplicar filtros al cambiar cada control | Botón "Aplicar filtros", chips y atajos | Evita recargar la página en cada tecla (decisión F). |
+| S-5: eliminar `'unsafe-inline'` | Se mantiene en `script-src` | El nonce exige renderizar dinámicamente todas las páginas (decisión A). |
+| G-4: ruta `/rss` | `/feed.xml` (Atom) | El formato es más estricto y la cabecera `<link rel="alternate">` lo anuncia. |
+| G-6: ruta `/exportar.csv` | `/api/exportar` | Es un route handler con `Cache-Control: private, no-store`. |
+| B-6: copia cruda siempre | Opcional, apagada por defecto | Ahorra espacio del plan gratuito (decisión C). |
+
+## Riesgos y deuda
+
+- **Estado mixto en producción.** Si Vercel no desplegó `main` solo, la base es nueva y la web es anterior: hay que desplegar pronto (ver checklist).
+- **Cambio grande subido directo a `main`.** Se separó en commits por área para facilitar la revisión. Los commits intermedios no se probaron por separado; la puerta de calidad corrió sobre el conjunto final.
+- **Comentario incorrecto en 0003.** La migración 0003 dice "F-15" donde corresponde F-12. No se editó porque ya está aplicada.
+- **AGENTS.md.** Tiene un bloque agregado por `next dev`. No es un cambio mío y no modifica las reglas.
+- **Caché.** Las combinaciones válidas de filtros siguen llegando a la base. Si se observa abuso, la mitigación es el firewall de Vercel (decisión B).
+
+## Pendiente
+
+**Manual, antes o durante el despliegue:** secretos `REVALIDATE_SECRET` y `SITE_URL`, PR, Preview, promoción a producción y el primer sync observado. Ver [DEPLOYMENT_CHECKLIST.md](DEPLOYMENT_CHECKLIST.md).
+
+**Para la siguiente iteración, sin decisiones abiertas:**
+
+- B-10, con un código Modular;
+- Q-5 junto con L-6: "¿Quisiste decir…?" con `pg_trgm` y "Quita el filtro X para ver N más";
+- UX-5, con un catálogo UNSPSC;
+- G-5: `.ics` de todas las seguidas;
+- G-7: PWA;
+- L-4: chip del rubro con su código UNSPSC;
+- pruebas E2E de UX-8 y de 44 px en la vista tabla;
+- `EXPLAIN` con volumen real.
+
+**Con decisión previa:** ventana "abiertas + 7 días", Compra Ágil, histórico, tipo de cambio, fuentes OCDS, PAC y Convenio Marco, cuentas y analítica, e IA. Ver [PRODUCT_DECISIONS.md](PRODUCT_DECISIONS.md).
+
+## Archivos principales
+
+- **ETL:**
+  - `scripts/sync-tenders.ts`
+  - `src/lib/chilecompra/{client,errors,normalizer,schemas,retry}.ts`
+  - `src/lib/sync/policy.ts`
+- **Base de datos:** `supabase/migrations/202612210001` a `202612210005`.
+- **Datos (servidor):**
+  - `src/lib/data/{index,live,demo}.ts`
+  - `src/lib/export/{csv,ics,feed}.ts`
+  - `src/lib/{search-params,url,site,time,glossary,types,env}.ts`
+- **Navegador:** `src/lib/browser-store.ts`.
+- **Rutas:**
+  - `src/app/(inicio)/`
+  - `src/app/licitaciones/[codigo]/` (página, `not-found`, `calendario.ics`, `opengraph-image`)
+  - `src/app/seguidas/`
+  - `src/app/metodologia/`
+  - `src/app/feed.xml/`
+  - `src/app/api/{exportar,opciones,seguidas,revalidate,health}/`
+  - `src/app/sitemap.ts`
+- **Componentes:**
+  - Listado: `tender-list`, `tender-table`, `tender-actions`, `event-badges`, `snippet`.
+  - Búsqueda: `filters-panel`, `suggest-input`, `shortcuts`, `sort-menu`, `view-controls`, `search-tools(-client)`.
+  - Ficha: `tender-detail`, `detail-actions`.
+  - Otros: `followed-list`, `app-shell`, `metrics-strip`, `data-notice`, `missing-tender-help` y `ui/*`.
+- **Configuración:** `next.config.ts`, `.github/workflows/{ci,data-sync}.yml`, `.github/dependabot.yml`, `.env.example`, `vitest.config.mts`, `scripts/run-vitest.mjs` y `playwright.config.ts`.
+- **Pruebas:** `tests/unit/*`, `tests/db/*`, `tests/e2e/*` y `tests/fixtures/chilecompra/*`.

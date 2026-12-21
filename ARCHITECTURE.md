@@ -12,70 +12,151 @@
 
 | Componente | Responsabilidad |
 | --- | --- |
-| Next.js App Router | Server Components, validación de URL, SEO y presentación |
-| Supabase PostgreSQL | Persistencia, RLS, búsqueda, métricas, filtros y transacciones de ingesta |
-| `ChileCompraClient` | Autenticación por query string, timeout, cuota, rate gate y backoff |
-| `sync-tenders.ts` | Extract, transform, load, checkpoint, reanudación y retención |
-| GitHub Actions | CI y sincronización diaria nocturna |
-| Vercel | Hosting del frontend y Route Handler de salud |
+| Next.js App Router | Server Components, validación de URL, SEO, exportaciones (CSV, Atom, iCalendar) y presentación |
+| Supabase PostgreSQL | Persistencia, RLS, búsqueda en español, métricas, sugerencias, detección de cambios y transacciones de ingesta |
+| `ChileCompraClient` | Autenticación por query string, timeout, cuota, rate gate, backoff y errores tipados |
+| `sync-tenders.ts` | Extract, transform, load, checkpoint, reanudación, retención y revalidación de la caché web |
+| GitHub Actions | CI (audit, lint, tipos, pruebas, build, E2E) y sincronización cada hora (minuto 17) |
+| Vercel | Hosting del frontend, Route Handlers y `/api/health` |
 
 ## Modelo de datos
 
-- `tenders`: entidad principal, estado, fechas, comprador, monto, moneda y control de enriquecimiento.
-- `categories`: catálogo UNSPSC observado en la API.
-- `tender_items`: productos o servicios solicitados.
-- `tender_categories`: relación muchos-a-muchos derivada de ítems.
-- `rubrics`: taxonomía amigable configurable.
-- `rubric_unspsc_rules`: prefijos oficiales que alimentan cada rubro.
-- `tender_rubrics`: clasificación materializada y trazable.
-- `sync_runs`: auditoría, contadores, cuota, error resumido y checkpoint.
+| Tabla | Contenido |
+| --- | --- |
+| `tenders` | Entidad principal: estado, fechas, comprador, monto, visibilidad del monto y moneda. |
+| `categories` | Catálogo UNSPSC observado en la API. |
+| `tender_items` | Productos o servicios solicitados, con UPSERT por `(tender_id, external_item_code)` para que los ids sean estables. |
+| `tender_categories` | Relación muchos-a-muchos derivada de los ítems. |
+| `rubrics`, `rubric_unspsc_rules`, `tender_rubrics` | Taxonomía amigable configurable por prefijos UNSPSC y clasificación materializada con el código que coincidió. |
+| `tender_events` | Cambios detectados (`closing_extended`, `closing_changed`, `status_changed`, `amount_changed`, `items_changed`, `awarded`, `revoked`), con valor anterior, valor nuevo y fuente. Un índice único impide duplicados. |
+| `sync_runs` | Auditoría, contadores, cuota, error resumido, checkpoint y métricas en `metadata`. |
+| `private.sync_lock` | Candado que impide dos sincronizaciones simultáneas. |
+| `private.tender_raw` | Copia cruda opcional del detalle, sin datos personales y con retención de 14 días. |
 
-Las relaciones dependientes usan `ON DELETE CASCADE`, de modo que la retención elimina ítems y clasificaciones en la misma transacción.
+`tenders` guarda además:
+
+- el control de enriquecimiento (`enrichment_status`, intentos, próximo intento, último error resumido);
+- los datos documentados del detalle: `key_dates`, `conditions` y `award`, este último sin personas;
+- `items_text` desnormalizado para la búsqueda;
+- `search_document`, una columna generada y ponderada.
+
+`updated_at` sólo avanza cuando cambia un campo de contenido.
+
+Las relaciones dependientes usan `ON DELETE CASCADE`, así que la retención elimina ítems, clasificaciones y eventos en la misma transacción. El esquema `private` no lo expone PostgREST.
 
 ## Pipeline
 
 ### Extract
 
-- Consulta una vez por fecha (`fecha=DDMMAAAA`).
-- Deduplica por `CodigoExterno`.
-- Prioriza registros nuevos o con `enrichment_status != complete`.
-- Añade licitaciones recientes con detalle antiguo para refrescar estado y cierre.
-- Limita ráfagas a menos de 4 solicitudes por segundo mediante `SYNC_REQUEST_INTERVAL_MS=350`.
-- Cada intento, incluidos reintentos, consume el presupuesto de `SYNC_REQUEST_BUDGET`.
+1. **Listado `estado=activas`.** Una solicitud trae unas 4.000 filas con código, nombre, estado y cierre de todas las abiertas. `apply_listing_snapshot` actualiza lo que cambió, registra los eventos y marca esas licitaciones para un detalle. `mark_vanished_tenders` marca para revisión las publicadas que salieron de la lista.
+2. **Listados por fecha** (`fecha=DDMMAAAA`) de la ventana móvil, por defecto 3 días. Crean registros base para los códigos nuevos.
+3. **Detalle.** Se pide si la licitación es nueva, si el listado detectó un cambio o si pasaron `SYNC_DETAIL_REFRESH_HOURS` (72 h). Si el listado `activas` falló en ese run, el umbral es `SYNC_FALLBACK_REFRESH_HOURS` (12 h).
+4. **Prioridad de la cola:**
+   1. los pendientes;
+   2. los que tienen menos intentos;
+   3. los más antiguos.
+
+   Así, los códigos que fallan de forma persistente no bloquean a los nuevos.
+
+El cliente serializa las solicitudes (`SYNC_CONCURRENCY=1`, separadas por `SYNC_REQUEST_INTERVAL_MS=3000`) y cada intento consume el presupuesto `SYNC_REQUEST_BUDGET`. Los errores tipados determinan qué pasa después:
+
+| Error | Efecto |
+| --- | --- |
+| `TicketInvalidError` (203) | Detiene el run. |
+| `ConcurrentRequestError` (10500) | Espera larga y reintento. |
+| `ChileCompraHttpError` 429 (`rate_limited`) | Espera al menos 60 s y, si persiste, detiene el run. |
+| `ChileCompraRecordError` (500 con `Codigo 10000`) | No se reintenta y no afecta al resto. |
+| `ApiPayloadError` | La respuesta no cumple el contrato, por ejemplo cuando `Cantidad` no coincide con `Listado`. |
 
 ### Transform
 
-- Zod valida la envoltura, listado y detalle con campos opcionales.
-- Fechas sin offset se interpretan como hora local de `America/Santiago` y se guardan en UTC.
-- Texto externo se convierte a texto plano y se acota por longitud.
-- Estado se conserva desde la glosa oficial o se normaliza desde el código conocido.
+- Zod valida la envoltura, el listado y el detalle con campos opcionales.
+- Las fechas sin offset se interpretan como hora local de `America/Santiago` (con horario de verano) y se guardan en UTC.
+- El texto externo se convierte a texto plano y se acota por longitud.
+- El estado se conserva desde la glosa oficial o se normaliza desde el código conocido.
 - `CodigoCategoria` o, en su ausencia, `CodigoProducto` alimentan UNSPSC.
-- El monto oculto o ausente queda `NULL`; nunca se convierte a cero.
-- Se genera un SHA-256 del detalle normalizado para trazabilidad futura.
+- El monto oculto (`VisibilidadMonto = 0`), ausente o no positivo queda `NULL`; nunca se convierte a cero.
+- Las fechas clave, las condiciones y la adjudicación se toman sólo de campos documentados. No se guardan nombres, RUT, correos ni teléfonos de personas.
+- Se calcula un SHA-256 del detalle normalizado (`detail_hash`).
 
 ### Load
 
-- Los listados crean o actualizan un stub idempotente.
-- `ingest_tender(jsonb)` ejecuta en una transacción el UPSERT, reemplazo de ítems, categorías y rubros.
-- El checkpoint almacena códigos pendientes cada 25 detalles.
-- `--resume=<id>` vuelve a procesar sólo `remainingCodes`.
-- Tras una carga, `cleanup_old_tenders` aplica la retención configurable.
+- `ingest_tender(jsonb)` trabaja en una transacción:
+  - **Sin cambios.** Si el hash es igual, sólo actualiza el seguimiento.
+  - **Con cambios.** Hace UPSERT de la licitación y de sus ítems, actualiza categorías y rubros, y registra los eventos.
+  - Retorna el resultado: `inserted`, `updated` o `unchanged`.
+- El checkpoint guarda los códigos pendientes cada 25 detalles, y `--resume=<id>` procesa sólo `remainingCodes`.
+- Al terminar se ejecutan:
+  - `cleanup_old_tenders`: retención y stubs sin publicación;
+  - `cleanup_raw_payloads`;
+  - `POST /api/revalidate`, si hubo cambios y `REVALIDATE_SECRET` y `SITE_URL` (https) están configurados.
+- Cada run guarda en `sync_runs.metadata`:
+  - los resultados (insertadas, actualizadas, sin cambios);
+  - las escrituras y los detalles evitados;
+  - los eventos por tipo y los errores por tipo;
+  - la cobertura por campo;
+  - las solicitudes del run y del día.
 
 ## Consultas públicas
 
-`search_tenders` ejecuta todos los filtros, orden y paginación en PostgreSQL. No usa SQL dinámico. La ventana de 7 días se vuelve a imponer en servidor aunque el usuario modifique la URL.
+Todas las RPC públicas son `SECURITY DEFINER`, usan `search_path = ''` y nombres calificados, imponen la ventana pública dentro de la función y no usan SQL dinámico.
 
-`get_tender_metrics`, `get_filter_options` y `get_tender_detail` sólo exponen campos públicos. `get_sync_status` es `SECURITY DEFINER`, pero retorna exclusivamente fechas y estado; nunca errores internos ni secretos.
+| RPC | Uso |
+| --- | --- |
+| `search_tenders` | Búsqueda, filtros, orden y paginación (máximo 50). Delega en `private.tender_search`. |
+| `export_tenders` | Los mismos filtros, máximo 1.000 filas. Alimenta el CSV y el feed. |
+| `get_tender_detail` | Ficha con fechas clave, condiciones, adjudicación, categorías, rubros y eventos. |
+| `get_tenders_by_codes` | Seguidas, máximo 100 códigos. |
+| `get_similar_tenders` | Abiertas que comparten categoría UNSPSC o área. |
+| `get_filter_suggestions` | Organismo, comuna o categoría, bajo demanda y con tope. Nunca entrega el catálogo completo. |
+| `get_filter_options` | Sólo catálogos pequeños: áreas, regiones, estados, monedas y tipos. |
+| `get_tender_metrics`, `get_sync_status`, `get_sitemap_entries` | Métricas, estado (sólo fechas y estado, nunca errores) y sitemap. |
+
+### Búsqueda
+
+- **Configuración.** `public.es_unaccent` es una copia de `spanish` con `unaccent`: "construccion" encuentra "construcción" y "computadores" encuentra "computador".
+- **Pesos:**
+
+  | Peso | Campo |
+  | --- | --- |
+  | A | título |
+  | B | ítems |
+  | C | descripción |
+  | D | organismo y código |
+
+- **Consulta.** Usa `websearch_to_tsquery`, que admite frases entre comillas, `-exclusión` y `or`.
+- **Respuesta.** Con `q`, el orden por defecto es la relevancia (`ts_rank_cd`). Cada fila trae un extracto con `ts_headline` del campo que coincidió y la lista `matched_fields`.
+- **Montos.** Se comparan sólo dentro de una moneda, CLP si no se elige otra.
 
 ## Seguridad y RLS
 
-Las tablas públicas autorizadas permiten `SELECT` a `anon` y `authenticated`. No existe política de `INSERT`, `UPDATE` o `DELETE` para esos roles. `sync_runs` no tiene lectura directa pública. La Secret Key opera con el rol `service_role` para la ingesta y omite RLS en el backend.
-
-No se persisten nombres, correos, teléfonos ni RUT de personas responsables aunque la API histórica los documente, porque no son necesarios para el producto.
+- **Acceso de `anon` y `authenticated`.** No tienen privilegios sobre tablas ni secuencias, y los privilegios por defecto también están revocados para objetos futuros. Sólo pueden ejecutar las RPC públicas de la tabla anterior.
+- **RLS.** Sigue activo como defensa en profundidad: lectura con la misma regla temporal y ninguna política de escritura.
+- **ETL.** La Secret Key opera con el rol `service_role`, que es el único que puede ejecutar `ingest_tender`, `apply_listing_snapshot`, `mark_vanished_tenders`, las limpiezas y el candado.
+- **Datos personales.** No se persisten nombres, correos, teléfonos ni RUT de personas responsables o proveedores personas naturales. La copia cruda opcional se sanea antes de guardarse.
+- **CSP:** `default-src 'self'`, `connect-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, `base-uri 'self'` y `form-action 'self'`. `script-src` mantiene `'unsafe-inline'` (ver la decisión A de [docs/PRODUCT_DECISIONS.md](docs/PRODUCT_DECISIONS.md)).
 
 ## Caché
 
-Las consultas server-side se almacenan hasta 300 segundos con tags de Next.js. Esto reduce carga sin presentar la API externa en tiempo real. La frescura real siempre se comunica con `lastSuccessfulAt`.
+Las consultas server-side usan `unstable_cache` con claves y tiempos separados. Todas llevan el tag `tenders`:
+
+| Consulta | Duración |
+| --- | --- |
+| Búsqueda | 300 s |
+| Métricas | 300 s |
+| Ficha | 300 s |
+| Seguidas | 300 s |
+| Opciones | 900 s |
+| Similares | 900 s |
+| Sugerencias | 900 s |
+| Estado del sync | 60 s |
+| Sitemap | 3.600 s |
+
+La clave de la búsqueda es el filtro ya validado y normalizado, así que las variantes de una misma URL comparten la entrada. Tras una carga con cambios, el sync llama a `POST /api/revalidate`, que ejecuta `revalidateTag("tenders", "max")`. Sin secreto configurado, la caché simplemente expira. La frescura real siempre se comunica con `lastSuccessfulAt` y `/api/health`.
+
+## Estado en el navegador
+
+Seguidas (máximo 100), descartadas (máximo 500), búsquedas recientes (máximo 5) y la fecha de la última visita se guardan en `localStorage` (`src/lib/browser-store.ts`, con `useSyncExternalStore`). No hay cuentas ni cookies de seguimiento. Los datos de las seguidas se piden a `/api/seguidas`, que valida y deduplica los códigos.
 
 ## Decisiones UX de la skill de diseño
 
