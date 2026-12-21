@@ -22,15 +22,15 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
       MERCADO_PUBLICO_TICKET: ${{ secrets.MERCADO_PUBLICO_TICKET }}
       # 300 x 24 = 7.200 solicitudes/día como techo teórico, bajo el límite oficial de 10.000.
       SYNC_REQUEST_BUDGET: "300"
-      SYNC_CONCURRENCY: "2"
-      SYNC_REQUEST_INTERVAL_MS: "1000"
+      SYNC_CONCURRENCY: "1"
+      SYNC_REQUEST_INTERVAL_MS: "3000"
       SYNC_REQUEST_TIMEOUT_MS: "10000"
       # Un reintento inmediato; luego el cooldown persistente reprograma el código.
       SYNC_RETRY_ATTEMPTS: "1"

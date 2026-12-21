@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getDashboardData } from "@/lib/data";
 import { parseTenderFilters, type RawSearchParams } from "@/lib/search-params";
+import { shouldShowSyncWarning } from "@/lib/sync-health";
 import { formatDateTime } from "@/lib/time";
 
 export const revalidate = 300;
@@ -19,6 +20,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Raw
   const raw = await searchParams;
   const filters = parseTenderFilters(raw);
   const data = await getDashboardData(filters);
+  const showSyncWarning = data.mode === "live" && shouldShowSyncWarning(data.sync);
   const syncLabel =
     data.mode === "demo"
       ? "Modo demostración"
@@ -30,11 +32,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<Raw
     <AppShell mode={data.mode} syncLabel={syncLabel}>
       <div className="mx-auto w-full max-w-[1320px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
         <DataNotice mode={data.mode} message={data.errorMessage} />
-        {data.mode === "live" && data.sync.status === "failed" && (
+        {showSyncWarning && (
           <div className="mb-5 flex gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
             <p>
-              La última actualización no pudo completarse. Se conservan los datos válidos de la carga anterior
+              No se ha logrado una actualización útil durante más de 12 horas. Se conservan los datos válidos de la carga anterior
               {data.sync.lastSuccessfulAt ? ` (${formatDateTime(data.sync.lastSuccessfulAt)})` : ""}.
             </p>
           </div>

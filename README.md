@@ -80,7 +80,7 @@ API Mercado Público ── listado por fecha ──► códigos deduplicados
                 Next.js Server Components
 ```
 
-La fecha pública se toma exclusivamente de `Fechas.FechaPublicacion` del detalle. `FechaCreacion` de la respuesta no se utiliza como publicación. La ejecución horaria consulta una ventana móvil de tres días y enriquece sólo registros nuevos, pendientes o vencidos; los errores repetidos usan espera exponencial hasta 24 horas.
+La fecha pública se toma exclusivamente de `Fechas.FechaPublicacion` del detalle. `FechaCreacion` de la respuesta no se utiliza como publicación. La ejecución horaria consulta una ventana móvil de tres días y una cola persistente, por lo que los pendientes no se pierden al salir de esa ventana. Los errores repetidos usan espera exponencial hasta 24 horas y un `HTTP 429` detiene limpiamente la ejecución para no insistir desde una IP limitada.
 
 ## Seguridad
 

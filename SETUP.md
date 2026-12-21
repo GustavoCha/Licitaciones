@@ -97,7 +97,7 @@ En el repositorio, abre **Settings → Secrets and variables → Actions** y cre
 
 No necesitas guardar la publishable key para el workflow de datos.
 
-`data-sync.yml` se ejecuta en el minuto 17 de cada hora y reconsulta una ventana móvil de tres días para no perder pendientes al cambiar de fecha. Tiene un presupuesto máximo de 300 solicitudes por ejecución (7.200 al día como techo teórico), aunque el consumo normal es menor porque el detalle se solicita sólo para registros nuevos, pendientes o con al menos 12 horas desde su último enriquecimiento. También admite ejecución manual con 1, 3, 7 o 14 días. Cada solicitud fallida tiene un solo reintento inmediato; después se reprograma con espera persistente.
+`data-sync.yml` se ejecuta en el minuto 17 de cada hora y reconsulta una ventana móvil de tres días. También recupera la cola persistente completa, incluidos los pendientes que ya salieron de esa ventana. Tiene un presupuesto máximo de 300 solicitudes por ejecución (7.200 al día como techo teórico) y separa las llamadas por al menos tres segundos. También admite ejecución manual con 1, 3, 7 o 14 días. Cada solicitud fallida tiene un solo reintento inmediato; un `HTTP 429` espera al menos 60 segundos y, si persiste, detiene limpiamente el run para continuarlo después.
 
 Antes de habilitar el cron, ejecuta **Data sync → Run workflow → 3** y confirma:
 
@@ -126,7 +126,7 @@ Antes de habilitar el cron, ejecuta **Data sync → Run workflow → 3** y confi
 
 ## Solución de problemas
 
-- **HTTP 429:** el registro queda con un reintento progresivo entre 1 y 24 horas; si el problema persiste, reduce concurrencia o aumenta `SYNC_REQUEST_INTERVAL_MS`.
+- **HTTP 429:** el cliente espera al menos 60 segundos y realiza un reintento. Si persiste, conserva el checkpoint y finaliza como `partial`; la siguiente ejecución retoma la cola sin descartar los listados que sí respondieron.
 - **Detalle sin publicación:** queda pendiente; no se muestra públicamente hasta obtener `Fechas.FechaPublicacion`.
 - **Métricas en cero:** confirma migración, carga y `DEMO_MODE=false`.
 - **Error de RLS:** verifica que la migración completa se ejecutó y que Vercel usa la publishable key, no una clave administrativa.

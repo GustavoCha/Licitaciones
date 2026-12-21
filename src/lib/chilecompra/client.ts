@@ -9,6 +9,42 @@ export class BudgetExceededError extends Error {
   }
 }
 
+export class ChileCompraHttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly retryable: boolean,
+    readonly retryAfterMs?: number,
+  ) {
+    super(`ChileCompra respondió HTTP ${status}.`);
+    this.name = "ChileCompraHttpError";
+  }
+}
+
+export function isChileCompraRateLimitError(error: unknown): error is ChileCompraHttpError {
+  return error instanceof ChileCompraHttpError && error.status === 429;
+}
+
+function parseRetryAfter(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const date = Date.parse(value);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+}
+
+export function retryDelayMs(
+  attempt: number,
+  status?: number,
+  retryAfterMs?: number,
+  jitterMs = Math.floor(Math.random() * 250),
+): number {
+  if (status === 429) {
+    return Math.min(120_000, Math.max(60_000, retryAfterMs ?? 0));
+  }
+  const exponential = 600 * 2 ** attempt;
+  return Math.min(60_000, retryAfterMs ?? exponential + jitterMs);
+}
+
 export class RequestBudget {
   used = 0;
 
@@ -81,12 +117,11 @@ export class ChileCompraClient {
         });
         if (!response.ok) {
           const retryable = [408, 425, 429, 500, 502, 503, 504].includes(response.status);
-          if (!retryable || attempt >= this.options.retryAttempts) {
-            throw new Error(`ChileCompra respondió HTTP ${response.status}.`);
-          }
-          const retryAfter = Number(response.headers.get("retry-after"));
-          await this.backoff(attempt, Number.isFinite(retryAfter) ? retryAfter * 1000 : undefined);
-          continue;
+          throw new ChileCompraHttpError(
+            response.status,
+            retryable,
+            parseRetryAfter(response.headers.get("retry-after")),
+          );
         }
         const parsed = mercadoPublicoResponseSchema.parse(await response.json());
         return parsed.Listado;
@@ -97,8 +132,15 @@ export class ChileCompraClient {
             : error instanceof Error
               ? error
               : new Error("Error desconocido consultando ChileCompra.");
-        if (attempt >= this.options.retryAttempts) break;
-        await this.backoff(attempt);
+        if (
+          attempt >= this.options.retryAttempts ||
+          (lastError instanceof ChileCompraHttpError && !lastError.retryable)
+        ) break;
+        await this.backoff(
+          attempt,
+          lastError instanceof ChileCompraHttpError ? lastError.status : undefined,
+          lastError instanceof ChileCompraHttpError ? lastError.retryAfterMs : undefined,
+        );
       } finally {
         clearTimeout(timeout);
       }
@@ -106,10 +148,7 @@ export class ChileCompraClient {
     throw lastError ?? new Error("No se recibió respuesta de ChileCompra.");
   }
 
-  private async backoff(attempt: number, retryAfterMs?: number): Promise<void> {
-    const exponential = 600 * 2 ** attempt;
-    const jitter = Math.floor(Math.random() * 250);
-    const delay = Math.min(60_000, retryAfterMs ?? exponential + jitter);
-    await new Promise((resolve) => setTimeout(resolve, delay));
+  private async backoff(attempt: number, status?: number, retryAfterMs?: number): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, retryDelayMs(attempt, status, retryAfterMs)));
   }
 }
