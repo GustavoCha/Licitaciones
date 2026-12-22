@@ -40,30 +40,33 @@ function mechanismOptions(filters: TenderFilters, facets: SearchFacets | null, n
   }));
 }
 
-/** Selector principal de la portada: tres segmentos grandes sobre el título. */
+/**
+ * Selector principal de la portada: tres partes iguales a todo el ancho, sobre el título. Es la
+ * primera decisión de la página, así que ocupa una franja propia y no compite con los atajos.
+ */
 export function MechanismSwitch({ filters, facets, now }: { filters: TenderFilters; facets: SearchFacets | null; now: Date }) {
   return (
     <nav aria-label="Tipo de compra">
-      <ul className="grid grid-cols-3 overflow-hidden rounded-lg border border-ink/25 bg-white sm:inline-grid sm:grid-cols-[repeat(3,minmax(0,auto))]">
+      <ul className="grid grid-cols-3 overflow-hidden rounded-lg border border-ink/25 bg-white">
         {mechanismOptions(filters, facets, now).map((option) => (
           <li key={option.value} className="border-l border-ink/15 first:border-l-0">
             <Link
               href={option.href as Route}
               aria-current={option.active ? "page" : undefined}
               className={cn(
-                "flex h-full min-h-14 flex-col justify-center px-3 py-2 sm:min-w-[11.5rem] sm:px-5 sm:py-3",
+                "flex h-full min-h-14 flex-col justify-center px-3 py-2 sm:px-5 sm:py-3",
                 option.active ? "bg-ink text-white" : "text-ink hover:bg-paper",
               )}
             >
-              <span className="flex flex-col gap-x-3 sm:flex-row sm:items-baseline sm:justify-between">
-                <span className="text-[15px] font-bold leading-5 sm:text-base">{option.label}</span>
+              <span className="flex flex-col gap-x-2.5 sm:flex-row sm:items-baseline">
+                <span className="text-[15px] font-bold leading-5 sm:text-[17px]">{option.label}</span>
                 {option.count !== null && (
                   <span className={cn("num text-sm font-medium", option.active ? "text-white/75" : "text-ink-2")}>
                     {COUNT.format(option.count)}
                   </span>
                 )}
               </span>
-              <span className={cn("mt-0.5 hidden text-xs leading-4 lg:block", option.active ? "text-white/75" : "text-ink-2")}>
+              <span className={cn("mt-0.5 hidden text-[13px] leading-4 lg:block", option.active ? "text-white/75" : "text-ink-2")}>
                 {option.hint}
               </span>
             </Link>

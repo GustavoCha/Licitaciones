@@ -43,6 +43,12 @@ export const MECHANISM_PARAM: Record<MechanismValue, string | null> = {
   todas: "todas",
 };
 
+/** Portada sin filtros pero con el mismo tipo de compra: "Limpiar todo" no cambia de mecanismo. */
+export function mechanismHome(filters: Pick<TenderFilters, "mechanism">): string {
+  const param = MECHANISM_PARAM[mechanismOf(filters)];
+  return param ? `/?mecanismo=${param}` : "/";
+}
+
 export function mechanismFromParam(value: string | undefined): MechanismValue {
   if (value === "compra-agil") return "compra_agil";
   if (value === "todas") return "todas";

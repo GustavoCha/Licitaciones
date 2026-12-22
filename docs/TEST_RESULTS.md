@@ -30,7 +30,7 @@ Puerta completa sobre el árbol local, que incluye el rediseño, Compra Ágil y 
 | --- | --- | --- |
 | Lint | `npm run lint` | ✅ 0 errores y 0 warnings |
 | Tipos | `npm run typecheck` | ✅ sin errores |
-| Pruebas | `npm test` | ✅ **215/215** en 18 archivos: 159 unitarias y 56 de base de datos |
+| Pruebas | `npm test` | ✅ **215/215** en 18 archivos: 159 unitarias y 56 de base de datos. Tras la tercera revisión de la interfaz, 160 unitarias (`mechanismHome`) |
 | Build | `npm run build` | ✅ 18 rutas |
 | Auditoría | `npm audit --omit=dev` | ✅ 0 vulnerabilidades |
 | E2E | Playwright, escritorio y móvil, 4 workers | ✅ **62 aprobadas, 2 omitidas** (32 pruebas × 2 proyectos); las omitidas son las mismas de antes |

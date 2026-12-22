@@ -19,7 +19,8 @@ import { parseChileCompraDate } from "@/lib/chilecompra/normalizer";
 import { getDashboardData } from "@/lib/data";
 import { getEnv } from "@/lib/env";
 import { plural } from "@/lib/glossary";
-import { MECHANISM_COPY, mechanismOf } from "@/lib/mechanism";
+import { MECHANISM_COPY, mechanismHome, mechanismOf } from "@/lib/mechanism";
+import type { MechanismValue } from "@/lib/types";
 import { AGENDA_COOKIE, AGENDA_HIDDEN } from "@/lib/preferences";
 import { parseTenderFilters, type RawSearchParams } from "@/lib/search-params";
 import { assessSyncHealth, type SyncHealth } from "@/lib/sync-health";
@@ -38,28 +39,40 @@ export const metadata: Metadata = {
 
 const COUNT = new Intl.NumberFormat("es-CL");
 
+/** Tipo de compra entre paréntesis cuando no es el predeterminado, para distinguir recientes. */
+const MECHANISM_SUFFIX: Record<MechanismValue, string> = { licitacion: "", compra_agil: " (compras ágiles)", todas: " (todas)" };
+
 /** Etiqueta corta de una búsqueda para "recientes" (sólo si hay texto o filtros). */
-function searchLabel(q: string | undefined, chips: ActiveFilter[]): string | null {
+function searchLabel(q: string | undefined, chips: ActiveFilter[], mechanism: MechanismValue): string | null {
   const others = chips.filter((chip) => chip.key !== "q");
-  if (q) return others.length ? `“${q}” + ${others.length} ${others.length === 1 ? "filtro" : "filtros"}` : `“${q}”`;
+  const suffix = MECHANISM_SUFFIX[mechanism];
+  if (q) return `${others.length ? `“${q}” + ${others.length} ${others.length === 1 ? "filtro" : "filtros"}` : `“${q}”`}${suffix}`;
   if (!others.length) return null;
   return others
     .slice(0, 2)
     .map((chip) => chip.value)
     .join(", ")
-    .concat(others.length > 2 ? ` + ${others.length - 2}` : "");
+    .concat(others.length > 2 ? ` + ${others.length - 2}` : "", suffix);
 }
 
+/** Aviso de datos atrasados: una línea, porque la cabecera ya muestra el estado en ámbar. */
 function SyncBanner({ health, lastSuccessfulAt }: { health: SyncHealth; lastSuccessfulAt: string | null }) {
   if (health.state !== "stale" && health.state !== "never") return null;
-  const text =
-    health.state === "never"
-      ? "Todavía no hay una sincronización exitosa con Mercado Público. Los resultados pueden estar incompletos."
-      : `Los datos pueden estar desactualizados: la última actualización exitosa fue ${formatAge(lastSuccessfulAt) ?? "hace varias horas"} (${formatDateTime(lastSuccessfulAt)}). Se muestran los datos válidos de esa carga.`;
+  const age = formatAge(lastSuccessfulAt) ?? "hace varias horas";
   return (
-    <div className="mb-4 flex gap-3 rounded-md border border-soon/30 bg-soon-tint px-3 py-2.5 text-sm text-ink" role="status">
+    <div className="mb-4 flex items-start gap-2 rounded-md border border-soon/30 bg-soon-tint px-3 py-1.5 text-[13px] leading-5 text-ink" role="status">
       <AlertTriangle className="mt-0.5 size-4 shrink-0 text-soon" aria-hidden="true" />
-      <p>{text}</p>
+      {health.state === "never" ? (
+        <p>Todavía no hay una carga exitosa desde Mercado Público; los resultados pueden estar incompletos.</p>
+      ) : (
+        <p>
+          <span className="font-semibold">Datos de {age}.</span>{" "}
+          <span className="sm:hidden">Última carga: {formatDateTime(lastSuccessfulAt)}.</span>
+          <span className="hidden sm:inline">
+            Lo que ves es la última carga exitosa ({formatDateTime(lastSuccessfulAt)}); lo publicado después aparecerá con la próxima.
+          </span>
+        </p>
+      )}
     </div>
   );
 }
@@ -68,7 +81,7 @@ function SyncBanner({ health, lastSuccessfulAt }: { health: SyncHealth; lastSucc
 function WindowSummary({ metrics, windowLabel, live }: { metrics: DashboardMetrics; windowLabel: string; live: boolean }) {
   if (!metrics.recent) return <p className="mt-2 text-base text-ink-2">Publicadas del {windowLabel}.</p>;
   return (
-    <p className="mt-2 max-w-3xl text-base leading-7 text-ink-2">
+    <p className="mt-2 max-w-3xl text-[15px] leading-6 text-ink-2 sm:text-base sm:leading-7">
       <span className="num font-semibold text-ink">{COUNT.format(metrics.recent)}</span> publicadas en Mercado Público del {windowLabel}
       {live ? "" : " (datos de demostración)"}.{" "}
       <span className="num font-semibold text-ink">{COUNT.format(metrics.open)}</span> todavía reciben ofertas
@@ -98,31 +111,33 @@ export default async function Home({ searchParams }: { searchParams: Promise<Raw
   const windowLabel = `${formatDateRange(filters.publishedFrom, filters.publishedTo)}, hora de Chile`;
   const window = publicDateWindow(now);
   const total = data.search.total;
-  const label = searchLabel(filters.q, chips);
+  const mechanism = mechanismOf(filters);
+  const label = searchLabel(filters.q, chips, mechanism);
   const currentSearch = label ? { href: hrefWith(filters, {}, now), label } : null;
   // Inicio de la ventana en hora de Chile (con su horario de verano), como instante UTC.
   const windowStart = parseChileCompraDate(`${window.from}T00:00:00`) ?? now.toISOString();
-  const copy = MECHANISM_COPY[mechanismOf(filters)];
+  const copy = MECHANISM_COPY[mechanism];
+  const resetHref = mechanismHome(filters);
 
   return (
     <AppShell mode={data.mode} syncLabel={syncLabel} syncTitle={`Última actualización exitosa: ${formatDateTime(data.sync.lastSuccessfulAt)}`}
       stale={data.mode === "live" && (health.state === "stale" || health.state === "never")}
     >
       <section aria-labelledby="titulo-portada" className="border-b border-rule bg-white">
-        <div className="mx-auto max-w-[1440px] px-4 pb-6 pt-6 sm:px-6 lg:px-8 lg:pt-9">
+        <div className="mx-auto max-w-[1440px] px-4 pb-6 pt-5 sm:px-6 lg:px-8 lg:pt-6">
           <DataNotice mode={data.mode} message={data.errorMessage} incidentId={data.incidentId} />
           {data.mode === "live" && <SyncBanner health={health} lastSuccessfulAt={data.sync.lastSuccessfulAt} />}
 
           <MechanismSwitch filters={filters} facets={data.facets} now={now} />
           <h1
             id="titulo-portada"
-            className="balance mt-6 text-[34px] font-extrabold leading-[0.95] tracking-[-0.02em] text-ink [font-stretch:82%] sm:text-[44px] lg:text-[52px]"
+            className="balance mt-5 text-[34px] font-extrabold leading-[0.95] tracking-[-0.02em] text-ink [font-stretch:82%] sm:text-[44px] lg:text-[52px]"
           >
             {copy.title}
           </h1>
           <WindowSummary metrics={data.metrics} windowLabel={formatDateRange(window.from, window.to)} live={data.mode === "live"} />
 
-          <div className="mt-6 flex gap-2">
+          <div className="group/buscar relative mt-5 flex gap-2">
             <div role="search" className="flex min-w-0 flex-1 gap-2">
               <label htmlFor="main-search" className="sr-only">
                 {copy.searchLabel}
@@ -167,10 +182,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<Raw
                 </span>
               )}
             </button>
+            {/* La sintaxis aparece al escribir, sobre la fila de atajos y sin moverla. */}
+            <p
+              id="ayuda-busqueda"
+              className="pointer-events-none absolute left-0 top-full z-10 mt-1 hidden rounded border border-rule bg-white px-2 py-1 text-xs text-ink-2 sm:group-focus-within/buscar:block"
+            >
+              Usa comillas para una frase exacta y un guion para excluir: <span className="font-medium text-ink">&quot;aseo industrial&quot; -arriendo</span>
+            </p>
           </div>
-          <p id="ayuda-busqueda" className="mt-2 hidden text-xs text-ink-2 sm:block">
-            Usa comillas para una frase exacta y un guion para excluir: <span className="font-medium text-ink">&quot;aseo industrial&quot; -arriendo</span>
-          </p>
 
           <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <Shortcuts filters={filters} now={now} />
@@ -181,14 +200,21 @@ export default async function Home({ searchParams }: { searchParams: Promise<Raw
           </div>
 
           {data.facets && (
-            <div className="mt-7">
-              <ClosingAgenda days={data.facets.closingDays} later={data.facets.closingLater} filters={filters} now={now} collapsed={agendaHidden} />
+            <div className="mt-6">
+              <ClosingAgenda
+                days={data.facets.closingDays}
+                later={data.facets.closingLater}
+                filters={filters}
+                now={now}
+                collapsed={agendaHidden}
+                noun={{ one: copy.one, many: copy.many }}
+              />
             </div>
           )}
         </div>
       </section>
 
-      <div className="mx-auto grid max-w-[1440px] grid-cols-[minmax(0,1fr)] items-start gap-6 px-0 py-6 sm:px-6 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-8 lg:px-8 lg:py-8">
+      <div className="mx-auto grid max-w-[1440px] grid-cols-[minmax(0,1fr)] items-start gap-6 px-0 py-6 sm:px-6 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-8 lg:px-8">
         <FiltersPanel filters={filters} options={data.options} facets={data.facets} now={now} />
 
         <section aria-labelledby="results-heading" className="min-w-0">
@@ -224,7 +250,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Raw
                   </li>
                 ))}
               </ul>
-              <Link href="/" className="inline-flex min-h-11 items-center rounded px-1 text-sm font-medium text-ink-2 underline-offset-4 hover:text-ink hover:underline lg:min-h-8">
+              <Link href={resetHref as Route} className="inline-flex min-h-11 items-center rounded px-1 text-sm font-medium text-ink-2 underline-offset-4 hover:text-ink hover:underline lg:min-h-8">
                 Limpiar todo
               </Link>
             </div>
@@ -241,7 +267,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Raw
                   : "Prueba con palabras más generales o quita un filtro. La búsqueda siempre se limita a lo publicado en los últimos 7 días."}
               </p>
               {chips.length > 0 && (
-                <Link href="/" className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-stamp underline-offset-4 hover:underline">
+                <Link href={resetHref as Route} className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-stamp underline-offset-4 hover:underline">
                   Quitar todos los filtros
                 </Link>
               )}

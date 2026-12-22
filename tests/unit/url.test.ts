@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { pageWindow } from "@/components/pagination";
+import { mechanismHome } from "@/lib/mechanism";
 import { parseTenderFilters } from "@/lib/search-params";
 import type { FilterOptions } from "@/lib/types";
 import { activeFilters, filtersToParams, hrefWith } from "@/lib/url";
@@ -103,5 +104,11 @@ describe("mecanismo en la URL", () => {
   it("is a main switch, not a removable chip", () => {
     const chips = activeFilters(parseTenderFilters({ mecanismo: "todas" }, now), options, now);
     expect(chips).toEqual([]);
+  });
+
+  it("«Limpiar todo» quita los filtros pero no cambia el tipo de compra", () => {
+    expect(mechanismHome(parseTenderFilters({ q: "aseo", region: "Región de Valparaíso" }, now))).toBe("/");
+    expect(mechanismHome(parseTenderFilters({ q: "aseo", mecanismo: "compra-agil" }, now))).toBe("/?mecanismo=compra-agil");
+    expect(mechanismHome(parseTenderFilters({ mecanismo: "todas", vigencia: "abiertas" }, now))).toBe("/?mecanismo=todas");
   });
 });

@@ -198,7 +198,7 @@ export function useRecentSearches(): SavedSearch[] {
 }
 
 export function rememberSearch(search: SavedSearch) {
-  const current = searchesStore.read().filter((item) => item.href !== search.href);
+  const current = searchesStore.read().filter((item) => item.href !== search.href && item.label !== search.label);
   searchesStore.write([search, ...current].slice(0, SEARCH_LIMIT));
 }
 

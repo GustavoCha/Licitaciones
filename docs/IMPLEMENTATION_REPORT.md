@@ -68,6 +68,21 @@ Segunda revisión (22-dic-2026):
 - **Regiones plegables.** Muestran las 6 con más resultados, más la elegida, y un "Ver N más".
 - **Compra Ágil y "Tipo de compra"** (ver la sección siguiente).
 
+Tercera revisión (22-dic-2026, con datos reales de compras ágiles):
+
+- **Resultados en la primera pantalla.** En una pantalla de 1425×880, el primer resultado empezaba en el píxel 874 y quedaba fuera; ahora empieza en el 778. Los cambios:
+  - el aviso de datos atrasados ocupa una línea;
+  - la ayuda de sintaxis del buscador aparece al escribir, sin mover la página;
+  - la agenda es más baja.
+- **Selector "Tipo de compra" a todo el ancho**, en tres partes iguales.
+- **Menos ruido en Compra Ágil.**
+  - Las filas ya no dicen "Productos pendientes de actualización": casi todas lo estaban, porque los productos sólo se descargan para parte de las abiertas.
+  - Un grupo de facetas sin opciones se oculta.
+- **Corregido:**
+  - "Limpiar todo" y "Quitar todos los filtros" ya no devuelven a licitaciones;
+  - las búsquedas recientes no se repiten e indican el tipo de compra ("“pagina web” (compras ágiles)");
+  - las etiquetas accesibles de la agenda usan el sustantivo del mecanismo.
+
 ## Compra Ágil (22-dic-2026)
 
 Pedido: separar "Licitaciones, compras ágiles o todas", y que ese sea el filtro más importante de la página. Resuelve la [decisión 2](PRODUCT_DECISIONS.md#2-compra-ágil-v2).

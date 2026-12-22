@@ -98,23 +98,22 @@ export function FacetGroup({ id, title, param, items, selected, filters, now, li
   const href = (item: FacetItem) =>
     hrefWith(filters, item.value === selected ? { [param]: null, ...alsoChange } : { [param]: item.value, ...alsoChange }, now);
 
+  // Un grupo sin opciones (p. ej. áreas de compras ágiles aún sin productos) no se muestra.
+  if (!ordered.length) return null;
+
   return (
     <section aria-labelledby={id} className="border-t border-rule pt-4 first:border-t-0 first:pt-0">
       <h3 id={id} className="px-2 text-sm font-semibold text-ink">
         {title}
       </h3>
-      {ordered.length ? (
-        <ExpandableList
-          className="mt-2 space-y-0.5"
-          entries={ordered.map((item) => ({
-            key: item.value,
-            extra: !primary.has(item.value),
-            node: <FacetLink item={item} active={item.value === selected} max={max} href={href(item)} />,
-          }))}
-        />
-      ) : (
-        <p className="mt-2 px-2 text-sm text-ink-2">Sin opciones para esta búsqueda.</p>
-      )}
+      <ExpandableList
+        className="mt-2 space-y-0.5"
+        entries={ordered.map((item) => ({
+          key: item.value,
+          extra: !primary.has(item.value),
+          node: <FacetLink item={item} active={item.value === selected} max={max} href={href(item)} />,
+        }))}
+      />
     </section>
   );
 }

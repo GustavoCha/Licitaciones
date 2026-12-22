@@ -92,15 +92,14 @@ export function DeadlineBlock({ closingAt, now, size = "md" }: { closingAt: stri
   );
 }
 
-function enrichmentNote(tender: Tender, now: Date): string | null {
+function enrichmentNote(tender: Tender): string | null {
   const status = tender.enrichmentStatus;
   if (status === "complete") return null;
+  // En Compra Ágil el listado ya trae lo que se muestra en la fila; los productos sólo se descargan
+  // para parte de las abiertas (cuota de la API), así que una nota en cada fila sería ruido. La
+  // ficha explica cuándo faltan.
+  if (kindCopy(tender.externalCode).agil) return null;
   if (status === "abandoned") return "Detalle no disponible desde la fuente";
-  if (kindCopy(tender.externalCode).agil) {
-    // Sólo las compras ágiles abiertas se completan con sus productos (cuota de la API).
-    const open = tender.statusCode === 5 && tender.closingAt !== null && new Date(tender.closingAt) > now;
-    return open ? "Productos pendientes de actualización" : null;
-  }
   return "Detalle pendiente de actualización";
 }
 
@@ -119,7 +118,7 @@ export function KindBadge({ tender }: { tender: Pick<Tender, "externalCode" | "t
 
 function TenderRow({ tender, now }: { tender: Tender; now: Date }) {
   const place = [tender.commune, tender.region ? regionShortName(tender.region) : null].filter(Boolean).join(", ");
-  const note = enrichmentNote(tender, now);
+  const note = enrichmentNote(tender);
   const kind = kindCopy(tender.externalCode);
   const path = tenderPath(tender.externalCode);
   return (

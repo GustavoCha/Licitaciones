@@ -1,4 +1,5 @@
 import { ChevronDown, X } from "lucide-react";
+import type { Route } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -10,7 +11,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { regionOrder, regionShortName, tenderTypeShort } from "@/lib/glossary";
-import { MECHANISM_PARAM, mechanismOf } from "@/lib/mechanism";
+import { MECHANISM_PARAM, mechanismHome, mechanismOf } from "@/lib/mechanism";
 import {
   VIGENCIA_VALUES,
   type FilterOption,
@@ -269,7 +270,7 @@ export function FiltersPanel({
           <Button type="submit" variant="dark" className="flex-1">
             Aplicar filtros
           </Button>
-          <Link href="/" className={cn(buttonVariants({ variant: "outline" }))}>
+          <Link href={mechanismHome(filters) as Route} className={cn(buttonVariants({ variant: "outline" }))}>
             Limpiar todo
           </Link>
         </div>

@@ -36,7 +36,13 @@ export function RecentSearches({ current }: { current: SavedSearch | null }) {
   useEffect(() => {
     if (current) rememberSearch(current);
   }, [current]);
-  const others = searches.filter((item) => item.href !== current?.href);
+  // Una etiqueta por búsqueda: dos URL con la misma etiqueta (otra página, otro orden) se ven iguales.
+  const seen = new Set(current ? [current.label] : []);
+  const others = searches.filter((item) => {
+    if (item.href === current?.href || seen.has(item.label)) return false;
+    seen.add(item.label);
+    return true;
+  });
   if (!others.length) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">

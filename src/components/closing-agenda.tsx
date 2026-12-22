@@ -9,8 +9,8 @@ import type { ClosingDay, TenderFilters } from "@/lib/types";
 import { hrefWith } from "@/lib/url";
 import { cn } from "@/lib/utils";
 
-/** Alto máximo de una barra (px) dentro de su columna. */
-const BAR_MAX = 72;
+/** Alto máximo de una barra (px) dentro de su columna: bajo, para que el listado se vea sin bajar. */
+const BAR_MAX = 44;
 
 type Props = {
   days: ClosingDay[];
@@ -19,7 +19,11 @@ type Props = {
   now: Date;
   /** La persona ocultó la agenda (cookie de preferencia). */
   collapsed?: boolean;
+  /** Sustantivo del tipo de compra elegido, para las etiquetas accesibles ("3 compras ágiles cierran"). */
+  noun?: { one: string; many: string };
 };
+
+const DEFAULT_NOUN = { one: "licitación", many: "licitaciones" };
 
 /**
  * Agenda de cierres: cuántas licitaciones de la búsqueda actual cierran cada uno de los próximos
@@ -27,7 +31,8 @@ type Props = {
  * vienen de `search_facets` sin el filtro de cierre, así que la agenda completa sigue visible.
  * Se puede ocultar; oculta deja un resumen de hoy y mañana.
  */
-export function ClosingAgenda({ days, later, filters, now, collapsed = false }: Props) {
+export function ClosingAgenda({ days, later, filters, now, collapsed = false, noun = DEFAULT_NOUN }: Props) {
+  const closes = (count: number) => plural(count, `${noun.one} cierra`, `${noun.many} cierran`);
   const today = santiagoDateKey(now);
   const tomorrow = shiftDateKey(today, 1);
   const laterFrom = shiftDateKey(today, 14);
@@ -48,7 +53,14 @@ export function ClosingAgenda({ days, later, filters, now, collapsed = false }: 
   return (
     <CollapsibleAgenda
       initialCollapsed={collapsed}
-      note={anySelected ? null : <p>Cuántas cierran cada día, en hora de Chile. Elige un día para ver sólo esas.</p>}
+      note={
+        anySelected ? null : (
+          <p>
+            <span className="sm:hidden">Toca un día para ver sólo esas.</span>
+            <span className="hidden sm:inline">Cuántas cierran cada día, en hora de Chile. Elige un día para ver sólo esas.</span>
+          </p>
+        )
+      }
       collapsedNote={<p className="num">{summary}</p>}
       action={
         anySelected ? (
@@ -76,7 +88,7 @@ export function ClosingAgenda({ days, later, filters, now, collapsed = false }: 
               <Link
                 href={href as Route}
                 aria-current={selected ? "date" : undefined}
-                aria-label={`${day.date === today ? "Hoy, " : ""}${info.long}: ${plural(day.count, "licitación cierra", "licitaciones cierran")}${selected ? " (quitar este filtro)" : ""}`}
+                aria-label={`${day.date === today ? "Hoy, " : ""}${info.long}: ${closes(day.count)}${selected ? " (quitar este filtro)" : ""}`}
                 className={cn(
                   "group flex h-full flex-col items-center px-1 pt-2 text-center hover:bg-paper",
                   info.weekend && "bg-paper/60",
@@ -93,7 +105,7 @@ export function ClosingAgenda({ days, later, filters, now, collapsed = false }: 
                   {info.day}
                 </span>
                 <span className="mt-0.5 h-4 text-[11px] leading-4 text-ink-3">{showMonth ? info.month : ""}</span>
-                <span className="mt-1 flex h-[96px] w-full flex-col items-center justify-end">
+                <span className="mt-1 flex h-[64px] w-full flex-col items-center justify-end">
                   <span className={cn("num text-xs font-semibold", day.count ? "text-ink" : "text-ink-3")}>{day.count}</span>
                   <span
                     className={cn(
@@ -116,7 +128,7 @@ export function ClosingAgenda({ days, later, filters, now, collapsed = false }: 
                 : hrefWith(filters, { cierreDesde: laterFrom, cierreHasta: null }, now)) as Route
             }
             aria-current={laterSelected ? "date" : undefined}
-            aria-label={`Desde el ${laterInfo.long}: ${plural(later, "licitación cierra", "licitaciones cierran")} más adelante${laterSelected ? " (quitar este filtro)" : ""}`}
+            aria-label={`Desde el ${laterInfo.long}: ${closes(later)} más adelante${laterSelected ? " (quitar este filtro)" : ""}`}
             className={cn("flex h-full flex-col items-center px-2 pt-2 text-center hover:bg-paper", laterSelected && "bg-stamp-tint hover:bg-stamp-tint")}
           >
             <span className="text-xs text-ink-2">Después</span>
@@ -126,7 +138,7 @@ export function ClosingAgenda({ days, later, filters, now, collapsed = false }: 
             <span className="mt-0.5 h-4 text-[11px] leading-4 text-ink-3">
               {laterInfo.day} {laterInfo.month}
             </span>
-            <span className="mt-1 flex h-[96px] w-full flex-col items-center justify-end pb-1">
+            <span className="mt-1 flex h-[64px] w-full flex-col items-center justify-end pb-1">
               <span className={cn("num text-xs font-semibold", later ? "text-ink" : "text-ink-3")}>{later}</span>
             </span>
           </Link>
