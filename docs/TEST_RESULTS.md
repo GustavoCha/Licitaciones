@@ -30,7 +30,7 @@ Puerta completa sobre el árbol local, que incluye el rediseño, Compra Ágil y 
 | --- | --- | --- |
 | Lint | `npm run lint` | ✅ 0 errores y 0 warnings |
 | Tipos | `npm run typecheck` | ✅ sin errores |
-| Pruebas | `npm test` | ✅ **215/215** en 18 archivos: 159 unitarias y 56 de base de datos. Tras la tercera revisión de la interfaz, 160 unitarias (`mechanismHome`) |
+| Pruebas | `npm test` | ✅ **215/215** en 18 archivos: 159 unitarias y 56 de base de datos. Después, 218: `mechanismHome` y el tope de tiempo de `RequestBudget` (2) |
 | Build | `npm run build` | ✅ 18 rutas |
 | Auditoría | `npm audit --omit=dev` | ✅ 0 vulnerabilidades |
 | E2E | Playwright, escritorio y móvil, 4 workers | ✅ **62 aprobadas, 2 omitidas** (32 pruebas × 2 proyectos); las omitidas son las mismas de antes |
@@ -75,6 +75,9 @@ Ajustes durante la puerta:
 
 - El build falló por un tipo en una prueba unitaria: un arreglo literal se infería como unión. Se anotó el tipo.
 - La prueba E2E de la faceta de región buscaba Valparaíso, que ahora puede quedar tras "Ver más" porque la lista plegada muestra 6 regiones. La prueba abre la lista primero. No es un defecto de la aplicación.
+- **El CI de GitHub falló en E2E** con los commits `a717dd1` y `c2a1b66`, aunque en local pasaban. La máquina del CI es más lenta y las pruebas interactuaban antes de que la página terminara de cargar su JavaScript:
+  - **Defecto real:** en móvil, si la hoja de filtros se abría antes de terminar la carga, se cerraba sola al terminar. Se corrigió en `filters-sheet-client.tsx`: ahora sólo se cierra cuando cambia la búsqueda. Se reprodujo con el JavaScript retrasado 2,5 s: la hoja sigue abierta tras la carga y se cierra al elegir una región.
+  - **Pruebas:** "Ver más" y el atajo `/` necesitan la página hidratada, así que ahora reintentan el clic o la tecla. La suite del rediseño pasó 3 veces seguidas con 8 workers y sin reintentos.
 
 ### Contra la API y la base reales
 
@@ -96,6 +99,19 @@ Ajustes durante la puerta:
   - tras ~18 solicitudes seguidas con 1 s de separación, la API respondió 429 y se recuperó en menos de un minuto;
   - 25 solicitudes con ~7 s efectivos de separación respondieron todas 200;
   - de ahí salen la espera de 3 s, el reintento único tras 60–120 s y el presupuesto de 250 por run.
+- **Primer run completo en producción** (22-dic-2026, 14:19–15:26 UTC, a mano y con el candado):
+  - 89 páginas y 4.402 compras ágiles en la foto inicial;
+  - 121 detalles completos;
+  - 137 borradas por retención;
+  - 250 solicitudes: 210 con respuesta, 27 timeouts de 10 s y 13 respuestas 429, todas recuperadas con el reintento;
+  - mediana de 5,6 s por solicitud.
+
+  Duró 67 minutos, más que el timeout del workflow. Para que siempre quepa:
+  - `CA_MAX_MINUTES=25`: el run termina ordenado al llegar al tope;
+  - `CA_REQUEST_TIMEOUT_MS=20000`;
+  - 8 s entre solicitudes.
+
+  Un ensayo de 9 solicitudes con 8 s recibió igual 2 respuestas 429, así que el límite de la v2 no es sólo de ráfaga.
 - **Revisión visual con datos reales** (`next dev`): portada con Licitaciones, Compras ágiles y Todas, ficha de una compra ágil, y portada y filtros en móvil. En móvil, `scrollWidth` es igual al ancho de la ventana, sin desborde horizontal.
 
 ## Rediseño de la interfaz (21-dic-2026)

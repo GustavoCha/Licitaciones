@@ -59,18 +59,44 @@ export function retryDelayForError(error: unknown, attempt: number, jitterMs?: n
 }
 
 /** Cada intento, incluidos reintentos y respuestas con error, consume una unidad. */
+type BudgetOptions = {
+  /** Instante (ms) desde el que no se empieza ninguna solicitud nueva: tope de duración del run. */
+  deadline?: number;
+  /** Duración estimada de cada solicitud, para traducir el tiempo que queda en solicitudes. */
+  msPerRequest?: number;
+  now?: () => number;
+};
+
+/**
+ * Presupuesto de solicitudes de una ejecución. Con `deadline` también limita la duración: pasado
+ * ese instante `consume()` se comporta como si se hubiera gastado el presupuesto, para que el run
+ * termine ordenado antes de que lo corte el límite del workflow.
+ */
 export class RequestBudget {
   used = 0;
 
-  constructor(readonly maximum: number) {}
+  constructor(
+    readonly maximum: number,
+    private readonly options: BudgetOptions = {},
+  ) {}
 
   consume(): void {
-    if (this.used >= this.maximum) throw new BudgetExceededError();
+    if (this.used >= this.maximum || this.expired) throw new BudgetExceededError();
     this.used += 1;
   }
 
+  /** Se cumplió el plazo de la ejecución. */
+  get expired(): boolean {
+    const { deadline, now = Date.now } = this.options;
+    return deadline !== undefined && now() >= deadline;
+  }
+
   get remaining(): number {
-    return Math.max(0, this.maximum - this.used);
+    const left = Math.max(0, this.maximum - this.used);
+    const { deadline, msPerRequest, now = Date.now } = this.options;
+    if (deadline === undefined) return left;
+    if (this.expired) return 0;
+    return msPerRequest ? Math.min(left, Math.floor((deadline - now()) / msPerRequest)) : left;
   }
 }
 

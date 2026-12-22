@@ -22,7 +22,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    # Licitaciones (~15-20 min) y luego Compra Ágil (~25 min con su presupuesto). Repositorio
+    # Licitaciones (~15-20 min) y luego Compra Ágil (tope de 25 min, CA_MAX_MINUTES). Repositorio
     # público: los minutos de GitHub Actions no tienen costo.
     timeout-minutes: 55
     env:
@@ -52,10 +52,13 @@ jobs:
       SYNC_LOCK_TTL_SECONDS: "2400"
       DATA_RETENTION_DAYS: "30"
       SYNC_STUB_RETENTION_DAYS: "14"
-      # Compra Ágil (API v2, mismo ticket). La API responde en ~5-7 s y limita ráfagas con 429:
-      # 3 s entre solicitudes y 250 por ejecución. Techo diario conjunto con licitaciones: 9.000.
+      # Compra Ágil (API v2, mismo ticket). La API responde en ~5,6 s (mediana) y limita ráfagas con
+      # 429, que cuestan 60-120 s de espera: 8 s entre inicios de solicitudes, timeout de 20 s y
+      # 25 min como máximo por ejecución. Techo diario conjunto con licitaciones: 9.000.
       CA_REQUEST_BUDGET: "250"
-      CA_REQUEST_INTERVAL_MS: "3000"
+      CA_REQUEST_INTERVAL_MS: "8000"
+      CA_REQUEST_TIMEOUT_MS: "20000"
+      CA_MAX_MINUTES: "25"
       CA_RETENTION_DAYS: "10"
       CA_OVERLAP_MINUTES: "15"
       CA_SNAPSHOT_HOURS: "24"

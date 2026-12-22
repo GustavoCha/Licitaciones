@@ -26,6 +26,30 @@ describe("ChileCompra client policy", () => {
     expect(isChileCompraRateLimitError(new ChileCompraHttpError(429, true))).toBe(true);
     expect(isChileCompraRateLimitError(new ChileCompraHttpError(500, true))).toBe(false);
   });
+
+  it("ends a run at its deadline as if the request budget were spent", () => {
+    let clock = 0;
+    const budget = new RequestBudget(100, { deadline: 60_000, msPerRequest: 8_000, now: () => clock });
+    // Lo que queda se mide también en tiempo: 60 s a 8 s por solicitud son 7.
+    expect(budget.remaining).toBe(7);
+    budget.consume();
+    clock = 59_000;
+    expect(budget.remaining).toBe(0);
+    expect(budget.expired).toBe(false);
+    clock = 60_000;
+    expect(budget.expired).toBe(true);
+    expect(() => budget.consume()).toThrow(BudgetExceededError);
+    expect(budget.used).toBe(1);
+  });
+
+  it("keeps the request-only budget unchanged without a deadline", () => {
+    const budget = new RequestBudget(2);
+    budget.consume();
+    budget.consume();
+    expect(budget.remaining).toBe(0);
+    expect(budget.expired).toBe(false);
+    expect(() => budget.consume()).toThrow(BudgetExceededError);
+  });
 });
 
 type Reply = { status: number; body: string };

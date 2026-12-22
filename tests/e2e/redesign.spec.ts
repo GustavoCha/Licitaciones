@@ -27,9 +27,14 @@ test("facetas: la región se elige y se quita con conteos, sin perder otros filt
   if (isMobile) await page.getByRole("button", { name: /^Filtros/ }).click();
   const regions = page.getByRole("region", { name: "Región, de norte a sur" });
   // Plegada, la lista muestra las seis regiones con más resultados; Valparaíso puede estar tras «Ver más».
-  const more = regions.getByRole("button", { name: /^Ver \d+ más$/ });
-  if (await more.isVisible()) await more.click();
+  // «Ver más» necesita la página hidratada: en CI el primer clic puede llegar antes, así que se reintenta.
   const option = regions.getByRole("link", { name: /Valparaíso/ });
+  if (!(await option.isVisible())) {
+    await expect(async () => {
+      await regions.getByRole("button", { name: /^Ver \d+ más$/ }).click({ timeout: 2000 });
+      await expect(option).toBeVisible({ timeout: 1000 });
+    }).toPass();
+  }
   await expect(option).toContainText(/\d+/);
   await option.click();
   await expect(page).toHaveURL(/region=Regi%C3%B3n\+de\+Valpara%C3%ADso|region=Regi%C3%B3n%20de%20Valpara%C3%ADso/);
@@ -68,9 +73,12 @@ test("seguidas: tablero por etapa con nota y calendario de plazos", async ({ pag
 test("atajo /: lleva el foco al buscador", async ({ page, isMobile }) => {
   test.skip(isMobile, "Atajo de teclado físico");
   await page.goto("/");
-  await page.locator("body").click({ position: { x: 5, y: 300 } });
-  await page.keyboard.press("/");
-  await expect(page.getByRole("searchbox", { name: "Buscar licitaciones" })).toBeFocused();
+  // El atajo se registra al hidratar; en CI la primera tecla puede llegar antes.
+  await expect(async () => {
+    await page.locator("body").click({ position: { x: 5, y: 300 } });
+    await page.keyboard.press("/");
+    await expect(page.getByRole("searchbox", { name: "Buscar licitaciones" })).toBeFocused({ timeout: 1000 });
+  }).toPass();
 });
 
 test("vista rápida: una recarga de la misma URL muestra la ficha completa", async ({ page }) => {
@@ -183,8 +191,11 @@ test("facetas: «Ver más» de regiones deja el botón al final de la lista", as
   await expect(more).toBeVisible();
   const visibleBefore = await regions.getByRole("listitem").filter({ visible: true }).count();
   expect(visibleBefore).toBeLessThanOrEqual(6);
-  await more.click();
   const less = regions.getByRole("button", { name: "Ver menos" });
+  await expect(async () => {
+    await more.click({ timeout: 2000 });
+    await expect(less).toBeVisible({ timeout: 1000 });
+  }).toPass();
   await expect(less).toHaveAttribute("aria-expanded", "true");
   const items = regions.getByRole("listitem").filter({ visible: true });
   expect(await items.count()).toBeGreaterThan(visibleBefore);

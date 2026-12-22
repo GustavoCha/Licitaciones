@@ -103,7 +103,7 @@ El cliente serializa las solicitudes (`SYNC_CONCURRENCY=1`, separadas por `SYNC_
 
 ### Compra Ágil (API v2)
 
-`npm run sync:compra-agil` corre en el mismo workflow, después de las licitaciones, con su propio presupuesto (`CA_REQUEST_BUDGET`, 250) y el mismo candado. Antes de empezar suma las solicitudes del día de ambas fuentes y no pasa de `SYNC_DAILY_REQUEST_CAP` (9.000).
+`npm run sync:compra-agil` corre en el mismo workflow, después de las licitaciones, con su propio presupuesto (`CA_REQUEST_BUDGET`, 250), un tope de duración (`CA_MAX_MINUTES`, 25) y el mismo candado. Pasado ese tope, `RequestBudget` responde como si se hubiera gastado el presupuesto y el run termina ordenado: guarda lo hecho y deja el resto para la hora siguiente. Antes de empezar suma las solicitudes del día de ambas fuentes y no pasa de `SYNC_DAILY_REQUEST_CAP` (9.000).
 
 1. **Plan** (`src/lib/sync/compra-agil-plan.ts`):
    - **Incremental.** Pide las compras que cambiaron desde el cursor, con un solape de `CA_OVERLAP_MINUTES` (15).

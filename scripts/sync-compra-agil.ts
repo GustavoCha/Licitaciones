@@ -175,7 +175,7 @@ async function dryRun(cli: Cli, env: Env) {
     ticket: env.MERCADO_PUBLICO_TICKET,
     budget,
     requestIntervalMs: env.CA_REQUEST_INTERVAL_MS,
-    timeoutMs: env.SYNC_REQUEST_TIMEOUT_MS,
+    timeoutMs: env.CA_REQUEST_TIMEOUT_MS,
     retryAttempts: env.SYNC_RETRY_ATTEMPTS,
   });
   const now = new Date();
@@ -318,12 +318,16 @@ async function run(cli: Cli, env: Env, client: SupabaseClient) {
     console.log(`${LOG} Se alcanzó el techo diario de solicitudes (${usedToday}/${env.SYNC_DAILY_REQUEST_CAP}); se omite.`);
     return;
   }
-  const budget = new RequestBudget(allowed);
+  // Tope por solicitudes y por tiempo: el run termina ordenado dentro del timeout del workflow.
+  const budget = new RequestBudget(allowed, {
+    deadline: Date.now() + env.CA_MAX_MINUTES * 60_000,
+    msPerRequest: env.CA_REQUEST_INTERVAL_MS,
+  });
   const api = new CompraAgilClient({
     ticket: env.MERCADO_PUBLICO_TICKET,
     budget,
     requestIntervalMs: env.CA_REQUEST_INTERVAL_MS,
-    timeoutMs: env.SYNC_REQUEST_TIMEOUT_MS,
+    timeoutMs: env.CA_REQUEST_TIMEOUT_MS,
     retryAttempts: env.SYNC_RETRY_ATTEMPTS,
   });
 
@@ -495,6 +499,7 @@ async function run(cli: Cli, env: Env, client: SupabaseClient) {
         events: eventsByKind,
         errorsByKind,
         requests: api.stats.summary(),
+        timeLimitReached: budget.expired,
         requestsToday: otherRequests === null ? null : otherRequests + budget.used,
         revalidation,
       },

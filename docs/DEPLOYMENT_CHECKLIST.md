@@ -141,14 +141,21 @@ Sobre la URL de producción:
    | Variable | Valor | Para qué |
    | --- | --- | --- |
    | `CA_REQUEST_BUDGET` | 250 | Solicitudes a la v2 por run |
-   | `CA_REQUEST_INTERVAL_MS` | 3000 | Espera entre solicitudes; la v2 corta ráfagas con 429 |
+   | `CA_REQUEST_INTERVAL_MS` | 8000 | Tiempo mínimo entre inicios de solicitudes; la v2 responde 429 a las ráfagas |
+   | `CA_REQUEST_TIMEOUT_MS` | 20000 | Timeout de cada solicitud; la v2 tarda ~5,6 s en la mediana y a veces más de 10 s |
+   | `CA_MAX_MINUTES` | 25 | Duración máxima del run, para que quepa con el de licitaciones en los 55 min del job |
    | `CA_RETENTION_DAYS` | 10 | Días que se conservan las compras ágiles |
    | `CA_OVERLAP_MINUTES` | 15 | Solape del cursor incremental |
    | `CA_SNAPSHOT_HOURS` | 24 | Cada cuánto se repite la foto de las publicadas |
    | `SYNC_DAILY_REQUEST_CAP` | 9000 | Tope diario de ambas fuentes juntas |
 
    No hacen falta secretos nuevos: la v2 usa el mismo `MERCADO_PUBLICO_TICKET`.
-4. [ ] **Primer run.** Sin cursor, el ETL toma una foto de las compras ágiles publicadas de los últimos 30 días, unas 83 páginas de 50. Puede tomar dos o tres runs horarios en completarse, porque cada run usa hasta 250 solicitudes y la foto sólo empieza si quedan al menos 100. Para no esperar, se puede correr a mano: GitHub → Actions → **Data sync** → Run workflow, o `npm run sync:compra-agil` en local.
+4. [x] **Primer run** (22-dic-2026, a mano con `npm run sync:compra-agil`):
+   - foto completa: 89 páginas y 4.402 compras ágiles;
+   - 121 detalles completos;
+   - 137 borradas por retención (publicadas hace más de 10 días);
+   - estado `partial` por 9 timeouts;
+   - duró 67 minutos, por 13 respuestas 429 con espera de 60–120 s cada una y 27 timeouts de 10 s. Por eso se agregaron `CA_MAX_MINUTES` y `CA_REQUEST_TIMEOUT_MS` y se subió el intervalo a 8 s.
 5. [ ] Revisar la ejecución:
 
    ```sql

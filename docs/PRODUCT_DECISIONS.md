@@ -219,7 +219,8 @@ Estas decisiones se tomaron para no bloquear la Fase 1. Se registran aquí para 
   - Se piden sólo las abiertas que cierran en más de 30 minutos. Primero van las que no tienen detalle y luego las que cierran más tarde, porque son las que todavía alguien puede cotizar.
   - Una compra ágil cerrada sin productos muestra "Revisa la ficha oficial" en vez de "Sin área asignada".
 - **Límite de ráfaga de la v2.** Tras ~18 solicitudes seguidas a 1 por segundo, la API respondió 429; se recuperó en menos de un minuto. Por eso:
-  - el ETL espera 3 s entre solicitudes (`CA_REQUEST_INTERVAL_MS`);
+  - el ETL deja 8 s entre inicios de solicitudes (`CA_REQUEST_INTERVAL_MS`). Con 3 s, el primer run real recibió 13 respuestas 429 en 250 solicitudes. Con 8 s también hubo 429 en un ensayo corto justo después, así que no es sólo un límite de ráfaga;
+  - cada run dura como máximo 25 minutos (`CA_MAX_MINUTES`) y cada solicitud espera hasta 20 s (`CA_REQUEST_TIMEOUT_MS`);
   - ante un 429 espera de 60 a 120 s y reintenta una vez;
   - usa como máximo 250 solicitudes por ejecución (`CA_REQUEST_BUDGET`).
 - **Enlace oficial sin verificar.** Las compras ágiles enlazan a `https://buscador.mercadopublico.cl/ficha?code=<código>`. Mercado Público responde 403 a clientes automáticos, así que el formato no se pudo comprobar desde aquí y falta abrir uno en un navegador.

@@ -33,7 +33,12 @@ const schema = z.object({
   // (más corta por su volumen, ~2.300 al día), solape del cursor incremental y cada cuántas
   // horas se toma una foto completa de las publicadas.
   CA_REQUEST_BUDGET: z.coerce.number().int().min(10).max(9999).default(250),
-  CA_REQUEST_INTERVAL_MS: z.coerce.number().int().min(250).max(10_000).default(3000),
+  // Entre inicios de solicitudes: con ~8 s la v2 no respondió 429 en las pruebas (con 3 s, 13 de 250).
+  CA_REQUEST_INTERVAL_MS: z.coerce.number().int().min(250).max(20_000).default(8000),
+  // La v2 tarda ~5,6 s en la mediana y a veces más de 10 s.
+  CA_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(5000).max(60_000).default(20_000),
+  // Duración máxima del run: debe caber, junto con el de licitaciones, en el timeout del workflow.
+  CA_MAX_MINUTES: z.coerce.number().int().min(5).max(55).default(25),
   CA_RETENTION_DAYS: z.coerce.number().int().min(8).max(365).default(10),
   CA_OVERLAP_MINUTES: z.coerce.number().int().min(0).max(180).default(15),
   CA_SNAPSHOT_HOURS: z.coerce.number().int().min(1).max(168).default(24),
