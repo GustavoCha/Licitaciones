@@ -22,6 +22,7 @@ Origen: §4, §5 y §9 del [recon](recon-2026-12-21.md). Estado de cada hallazgo
 | E | Filtro de organismo por nombre | Tabla de organismos con la decisión 3 | UX-4 |
 | F | Aplicar filtros al cambiar cada control | No | UX-1 |
 | G | Plataforma Modular | Conseguir un código conocido | B-10, D-13 |
+| J | Búsqueda más amplia | Sinónimos curados y "alguna de las palabras" sólo sin coincidencias exactas | — |
 
 ## 1. Ventana pública: "abiertas + publicadas en 7 días"
 
@@ -224,6 +225,21 @@ Estas decisiones se tomaron para no bloquear la Fase 1. Se registran aquí para 
   - ante un 429 espera de 60 a 120 s y reintenta una vez;
   - usa como máximo 250 solicitudes por ejecución (`CA_REQUEST_BUDGET`).
 - **Enlace oficial sin verificar.** Las compras ágiles enlazan a `https://buscador.mercadopublico.cl/ficha?code=<código>`. Mercado Público responde 403 a clientes automáticos, así que el formato no se pudo comprobar desde aquí y falta abrir uno en un navegador.
+
+### J. Búsqueda más amplia (22-dic-2026)
+
+- **Motivo.** Al comparar con otro buscador, «pagina web» en compras ágiles no encontraba nada y allá había 22 resultados. Hubo cuatro causas:
+  - De 4.135 de las 4.265 compras ágiles sólo teníamos el nombre: el detalle se descarga de a una.
+  - La sincronización programada de GitHub corrió dos veces en un día en vez de cada hora.
+  - Una compra publicada el 15-dic quedaba fuera de la ventana de 7 días.
+  - La búsqueda exigía todas las palabras: «sitio web» no calzaba con «pagina web».
+
+  Esta decisión resuelve sólo la última; las otras quedan pendientes (la regla de 7 días requiere autorización para cambiar AGENTS.md).
+- **Sinónimos curados, no automáticos.** Una lista corta en `src/lib/search-query.ts` con equivalencias claras de compras públicas. Términos ambiguos como «curso» (que también es «año en curso») o «llanta» (en Chile es la llanta y no el neumático) quedaron fuera, porque traerían ruido. Se descartó un diccionario de sinónimos de Postgres (`thesaurus`): requiere archivos en el servidor, que Supabase administrado no permite.
+- **Lo escrito va primero.** Lo que calza con lo escrito suma 1 a la relevancia. En datos reales, «fumigacion» pasó de 1 a 14 resultados, con la coincidencia exacta arriba y los 13 sinónimos (control de plagas, desratización) debajo.
+- **Alguna de las palabras sólo como respaldo.** Exigir todas las palabras sigue siendo lo normal, porque es preciso y predecible. Sólo si nada coincide con todas se muestran las que tienen alguna, con un aviso. Las comillas desactivan sinónimos y respaldo, y la portada lo dice.
+- **El feed no se amplía.** Un feed de una búsqueda guardada no debe cambiar de criterio por su cuenta.
+- **Estado por tipo de compra.** Licitaciones y compras ágiles se sincronizan aparte. La cabecera y el aviso de datos atrasados muestran el estado del tipo de compra que se está viendo; en «Todas» muestran el más atrasado y lo nombran.
 
 ### G. Plataforma Modular (B-10, D-13)
 

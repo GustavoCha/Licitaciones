@@ -20,11 +20,15 @@ test("searches and opens a tender in demo mode", async ({ page }) => {
   await expect(page).toHaveURL(/q=software/);
   const link = page.getByRole("link", { name: /desarrollo y mantenimiento/i });
   await expect(link).toBeVisible();
-  await link.click();
-
   // Desde el listado se abre la vista rápida; Esc vuelve al listado con la misma búsqueda.
+  // Un clic antes de hidratar navega a la ficha completa en vez de abrir la vista rápida (visto
+  // con varios workers en paralelo): en ese caso se vuelve al listado y se reintenta.
   const quickView = page.getByRole("dialog", { name: /plataforma municipal/i });
-  await expect(quickView).toBeVisible();
+  await expect(async () => {
+    if (!/q=software/.test(page.url())) await page.goBack();
+    await link.click({ timeout: 2000 });
+    await expect(quickView).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
   await expect(page).toHaveURL(/\/licitaciones\/DEMO-1042-18-LE26$/);
   await page.keyboard.press("Escape");
   await expect(quickView).toBeHidden();

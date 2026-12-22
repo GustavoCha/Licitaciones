@@ -12,7 +12,8 @@ import { hrefWith } from "@/lib/url";
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const filters = { ...parseTenderFilters(rawParams(url.searchParams)), sort: "recent" as const, page: 1, pageSize: 50 };
-  const data = await getDashboardData(filters);
+  // El feed de una búsqueda guardada sigue la búsqueda exacta: no cambia de criterio por su cuenta.
+  const data = await getDashboardData(filters, { allowLoose: false });
   if (data.mode === "error") {
     return new Response("Feed no disponible temporalmente.", { status: 503, headers: { "Cache-Control": "no-store" } });
   }

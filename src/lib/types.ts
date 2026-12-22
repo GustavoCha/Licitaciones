@@ -161,6 +161,11 @@ export type TenderFilters = {
   seenAfter?: string;
   /** Sin valor equivale a "licitacion" (comportamiento anterior a Compra Ágil). */
   mechanism?: MechanismValue;
+  /**
+   * Interno, nunca viene de la URL: "any" busca con alguna de las palabras. La capa de datos lo
+   * activa sólo cuando ninguna coincide con todas (ver getDashboardData).
+   */
+  match?: "any";
   sort: SortValue;
   page: number;
   pageSize: number;
@@ -250,7 +255,10 @@ export type SearchFacets = {
   regions: FacetCount[];
   rubrics: FacetCount[];
   tenderTypes: FacetCount[];
-  /** Conteo por mecanismo con los demás filtros (sin el propio): alimenta las pestañas. */
+  /**
+   * Conteo por mecanismo con los demás filtros (sin el propio): alimenta las pestañas. Puede traer
+   * "todas" explícito cuando no es la suma (búsqueda con alguna de las palabras).
+   */
   mechanisms: FacetCount[];
 };
 
@@ -269,7 +277,12 @@ export type DashboardData = {
   search: TenderSearchResult;
   metrics: DashboardMetrics;
   options: FilterOptions;
+  /** Estado de la sincronización de licitaciones (la cabecera y el aviso de datos atrasados). */
   sync: SyncStatus;
+  /** Estado de la sincronización de Compra Ágil, que corre aparte y puede ir a otro ritmo. */
+  syncCompraAgil?: SyncStatus;
+  /** Ninguna coincidió con todas las palabras y se muestran las que tienen alguna. */
+  looseMatch?: boolean;
   /** Conteos de la búsqueda actual; `null` si no se pudieron calcular (la búsqueda sigue). */
   facets: SearchFacets | null;
   mode: DataMode;

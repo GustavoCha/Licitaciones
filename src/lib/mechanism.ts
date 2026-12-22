@@ -1,4 +1,4 @@
-import type { MechanismValue, TenderFilters } from "@/lib/types";
+import type { FacetCount, MechanismValue, TenderFilters } from "@/lib/types";
 
 /** Código de Compra Ágil ("1057539-228-COT26"); el mismo criterio que la columna generada en SQL. */
 const COMPRA_AGIL_CODE = /-COT\d{2}$/i;
@@ -94,3 +94,20 @@ export const MECHANISM_COPY: Record<MechanismValue, MechanismCopy> = {
     empty: "No hay resultados con estos filtros",
   },
 };
+
+/**
+ * Conteos de las pestañas cuando la vista actual pasó a "alguna de las palabras": cada pestaña
+ * anuncia lo que mostrará al abrirla, que son sus coincidencias con todas las palabras si las hay
+ * y, si no, las que tienen alguna. "Todas" va explícito porque ya no es la suma de las otras dos.
+ */
+export function looseMechanismCounts(strict: FacetCount[], loose: FacetCount[]): FacetCount[] {
+  const count = (list: FacetCount[], value: string) => list.find((item) => item.value === value)?.count ?? 0;
+  const pick = (value: MechanismValue) => (count(strict, value) > 0 ? count(strict, value) : count(loose, value));
+  const strictAll = count(strict, "licitacion") + count(strict, "compra_agil");
+  const looseAll = count(loose, "licitacion") + count(loose, "compra_agil");
+  return [
+    { value: "licitacion", label: MECHANISM_COPY.licitacion.tab, count: pick("licitacion") },
+    { value: "compra_agil", label: MECHANISM_COPY.compra_agil.tab, count: pick("compra_agil") },
+    { value: "todas", label: MECHANISM_COPY.todas.tab, count: strictAll > 0 ? strictAll : looseAll },
+  ];
+}

@@ -12,7 +12,8 @@ import type {
   TenderFilters,
   TenderSearchResult,
 } from "@/lib/types";
-import { isCompraAgil, MECHANISM_COPY, mechanismOf } from "@/lib/mechanism";
+import { isCompraAgil, looseMechanismCounts, MECHANISM_COPY, mechanismOf } from "@/lib/mechanism";
+import { anyWordQuery, expandSearch, fold, significantWords } from "@/lib/search-query";
 import { isClosingSoon, santiagoDateKey, shiftDateKey } from "@/lib/time";
 
 function hoursFrom(now: Date, hours: number): string {
@@ -470,13 +471,7 @@ export function demoTenders(now = new Date()): Tender[] {
   ];
 }
 
-/** Minúsculas sin tildes, como `unaccent(lower(...))` en SQL. */
-export function fold(value: string | null | undefined): string {
-  return (value ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLocaleLowerCase("es-CL");
-}
+export { fold };
 
 function uniqueOptions(values: Array<string | null | undefined>): FilterOption[] {
   return [...new Set(values.filter((value): value is string => Boolean(value)))]
@@ -509,12 +504,17 @@ const FIELD_WEIGHTS: Array<[string, number, (item: Tender) => string]> = [
   ["organization", 0.5, (item) => `${item.organizationName ?? ""} ${item.externalCode}`],
 ];
 
-/** Puntaje, campos coincidentes y extracto marcado (\u0002…\u0003) para una consulta. */
-export function matchTender(item: Tender, query: ParsedQuery): { rank: number; fields: string[]; snippet: string | null } | null {
+type DemoMatch = { rank: number; fields: string[]; snippet: string | null };
+
+/**
+ * Puntaje, campos coincidentes y extracto marcado (\u0002…\u0003) para una consulta. Con `any`
+ * basta una de las palabras, como "alguna de las palabras" en SQL.
+ */
+export function matchTender(item: Tender, query: ParsedQuery, any = false): DemoMatch | null {
   const needles = [...query.terms, ...query.phrases];
   const all = fold(FIELD_WEIGHTS.map(([, , get]) => get(item)).join(" "));
   if (query.excluded.some((term) => all.includes(term))) return null;
-  if (!needles.every((needle) => all.includes(needle))) return null;
+  if (!(any ? needles.some((needle) => all.includes(needle)) : needles.every((needle) => all.includes(needle)))) return null;
   let rank = 0;
   const fields: string[] = [];
   for (const [field, weight, get] of FIELD_WEIGHTS) {
@@ -556,6 +556,28 @@ function markSnippet(text: string, needles: string[]): string {
   return `${start > 0 ? "… " : ""}${result.trim()}${end < text.length ? " …" : ""}`;
 }
 
+/**
+ * Búsqueda de la demo con la semántica de SQL: la original (o "alguna de las palabras" si
+ * `match` es "any") más las variantes con sinónimos, que exigen todas sus palabras. Lo que
+ * calza con la original va primero, como el +1 de relevancia en `private.tender_search`.
+ */
+function demoMatcher(filters: TenderFilters): ((item: Tender) => DemoMatch | null) | null {
+  if (!filters.q) return null;
+  const words = filters.match === "any" ? significantWords(filters.q) : [];
+  const original: ParsedQuery = words.length >= 2 ? { terms: words, phrases: [], excluded: [] } : parseQuery(filters.q);
+  const any = words.length >= 2;
+  const variants = expandSearch(filters.q).variants.map(parseQuery);
+  return (item) => {
+    const exact = matchTender(item, original, any);
+    if (exact) return { ...exact, rank: exact.rank + 100 };
+    for (const variant of variants) {
+      const match = matchTender(item, variant);
+      if (match) return match;
+    }
+    return null;
+  };
+}
+
 function itemMechanism(item: Tender): "licitacion" | "compra_agil" {
   return isCompraAgil(item.externalCode) ? "compra_agil" : "licitacion";
 }
@@ -569,7 +591,7 @@ function filterDemo(filters: TenderFilters, now: Date): Tender[] {
   // D-11: igual que en SQL, los montos sólo se comparan dentro de una moneda (CLP por defecto).
   const amountCurrency =
     filters.currency ?? (filters.minAmount !== undefined || filters.maxAmount !== undefined ? "CLP" : undefined);
-  const query = filters.q ? parseQuery(filters.q) : null;
+  const matcher = demoMatcher(filters);
   const today = santiagoDateKey(now);
   const mechanism = mechanismOf(filters);
   const result: Tender[] = [];
@@ -577,8 +599,8 @@ function filterDemo(filters: TenderFilters, now: Date): Tender[] {
     const item = { ...source };
     const published = santiagoDateKey(new Date(item.publishedAt));
     const closing = item.closingAt ? santiagoDateKey(new Date(item.closingAt)) : null;
-    if (query) {
-      const match = matchTender(item, query);
+    if (matcher) {
+      const match = matcher(item);
       if (!match) continue;
       item.rank = match.rank;
       item.matchedFields = match.fields;
@@ -814,17 +836,33 @@ export function facetsDemo(filters: TenderFilters, now = new Date()): SearchFace
   };
 }
 
-export function dashboardDemo(filters: TenderFilters, now = new Date()): DashboardData {
+export function dashboardDemo(
+  filters: TenderFilters,
+  now = new Date(),
+  { allowLoose = true }: { allowLoose?: boolean } = {},
+): DashboardData {
+  let search = searchDemo(filters, now);
+  let facets = facetsDemo(filters, now);
+  let looseMatch = false;
+  // Igual que getDashboardData: sin coincidencias con todas las palabras, las que tienen alguna.
+  if (allowLoose && facets.total === 0 && filters.match !== "any" && anyWordQuery(filters.q)) {
+    const loose: TenderFilters = { ...filters, match: "any" };
+    const looseFacets = facetsDemo(loose, now);
+    if (looseFacets.total > 0) {
+      search = searchDemo(loose, now);
+      facets = { ...looseFacets, mechanisms: looseMechanismCounts(facets.mechanisms, looseFacets.mechanisms) };
+      looseMatch = true;
+    }
+  }
+  const sync = { lastSuccessfulAt: hoursFrom(now, -0.3), lastAttemptAt: hoursFrom(now, -0.3), status: "success" as const };
   return {
-    search: searchDemo(filters, now),
-    facets: facetsDemo(filters, now),
+    search,
+    facets,
     metrics: demoMetrics(now, mechanismOf(filters)),
     options: demoOptions(now),
-    sync: {
-      lastSuccessfulAt: hoursFrom(now, -0.3),
-      lastAttemptAt: hoursFrom(now, -0.3),
-      status: "success",
-    },
+    sync,
+    syncCompraAgil: sync,
+    looseMatch,
     mode: "demo",
   };
 }

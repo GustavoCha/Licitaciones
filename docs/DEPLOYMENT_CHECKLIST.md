@@ -6,7 +6,7 @@ El código de las Fases 0 y 1 se subió a `main` el 21-dic-2026. Ningún paso de
 
 | Componente | Versión | Nota |
 | --- | --- | --- |
-| Base de datos Supabase | **Nueva**: migraciones 0001–0007 aplicadas (0006 el 21-dic-2026 para el rediseño, 0007 el 22-dic-2026 para Compra Ágil) | Ver [MIGRATIONS.md](MIGRATIONS.md). La web anterior no usa `search_facets`, y las RPC llamadas sin `p_mechanism` siguen devolviendo sólo licitaciones, así que 0006 y 0007 no la afectan. |
+| Base de datos Supabase | **Nueva**: migraciones 0001–0008 aplicadas (0006 el 21-dic-2026 para el rediseño, 0007 y 0008 el 22-dic-2026 para Compra Ágil y la búsqueda más amplia) | Ver [MIGRATIONS.md](MIGRATIONS.md). La web anterior no usa `search_facets`. Las RPC llamadas sin `p_mechanism`, sin `p_q_alt` y sin `p_source` responden como antes, así que 0006, 0007 y 0008 no la afectan. |
 | Rediseño y Compra Ágil | **Sólo local, sin commit** | Antes de cargar compras ágiles en producción hay que seguir la sección 7. |
 | GitHub Action "Data sync" | **Nueva** desde la primera ejecución posterior al push | El código anterior también funcionaba con el esquema nuevo: 285 actualizaciones a las 19:02 UTC. |
 | Vercel (web) | Según la integración Git de Vercel | Si Vercel despliega `main` automáticamente, producción ya corre el código nuevo. Si no, sigue el anterior: sus RPC responden 200, pero los filtros de categoría, comuna y organismo aparecen **vacíos** porque `get_filter_options` ya no entrega esas listas. |

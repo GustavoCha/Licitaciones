@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { MECHANISM_COPY, mechanismOf } from "@/lib/mechanism";
+import { anyWordQuery, expandSearch } from "@/lib/search-query";
 import type {
   DashboardMetrics,
   ExportRow,
@@ -153,10 +154,18 @@ function fail(context: string, message: string): never {
   throw new DataAccessError(context, message);
 }
 
-/** Parámetros comunes de búsqueda, exportación y facetas (mismos filtros, misma semántica SQL). */
-function filterArgs(filters: TenderFilters) {
+/**
+ * Parámetros comunes de búsqueda, exportación y facetas (mismos filtros, misma semántica SQL).
+ * `p_q_alt` lleva las variantes con sinónimos; con `match: "any"` el texto pasa a "alguna de las
+ * palabras" y las variantes siguen exigiendo todas las suyas. Sin variantes no se envía: así una
+ * búsqueda simple funciona igual contra una base sin la migración 0008.
+ */
+export function filterArgs(filters: TenderFilters) {
+  const variants = expandSearch(filters.q).variants;
+  const q = filters.match === "any" ? (anyWordQuery(filters.q) ?? filters.q) : filters.q;
   return {
-    p_q: filters.q ?? null,
+    p_q: q ?? null,
+    ...(variants.length ? { p_q_alt: variants } : {}),
     p_code: filters.code ?? null,
     p_rubric: filters.rubric ?? null,
     p_category: filters.category ?? null,
@@ -329,8 +338,12 @@ export async function optionsLive(client: SupabaseClient): Promise<FilterOptions
   };
 }
 
-export async function syncStatusLive(client: SupabaseClient): Promise<SyncStatus> {
-  const { data, error } = await client.rpc("get_sync_status");
+export async function syncStatusLive(
+  client: SupabaseClient,
+  source: "licitaciones" | "compra_agil" = "licitaciones",
+): Promise<SyncStatus> {
+  // Licitaciones va sin argumento (el valor por defecto), compatible con la firma anterior.
+  const { data, error } = await client.rpc("get_sync_status", source === "licitaciones" ? {} : { p_source: source });
   if (error) fail("get_sync_status", error.message);
   const row = ((data as JsonRecord[] | null)?.[0] ?? {}) as JsonRecord;
   return {

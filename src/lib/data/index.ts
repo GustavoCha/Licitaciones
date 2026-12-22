@@ -24,7 +24,8 @@ import {
   tenderLive,
 } from "@/lib/data/live";
 import { getEnv, hasPublicDatabaseConfig } from "@/lib/env";
-import { mechanismOf } from "@/lib/mechanism";
+import { looseMechanismCounts, mechanismOf } from "@/lib/mechanism";
+import { anyWordQuery } from "@/lib/search-query";
 import { createPublicClient } from "@/lib/supabase";
 import type {
   DashboardData,
@@ -40,6 +41,7 @@ import type {
   SyncStatus,
   Tender,
   TenderFilters,
+  TenderSearchResult,
 } from "@/lib/types";
 
 export const TENDERS_CACHE_TAG = "tenders";
@@ -88,12 +90,12 @@ export function reportDataError(context: string, error: unknown): string {
 
 // S-6 / §5.6: cachés separadas. Métricas, opciones y estado son globales; la búsqueda usa como
 // clave los filtros ya normalizados por parseTenderFilters (parámetros desconocidos descartados).
-const cachedSearch = unstable_cache(async (filters: TenderFilters) => searchLive(client(), filters), ["lf-search-v3"], {
+const cachedSearch = unstable_cache(async (filters: TenderFilters) => searchLive(client(), filters), ["lf-search-v4"], {
   revalidate: 300,
   tags: [TENDERS_CACHE_TAG],
 });
 // Las facetas no dependen del orden ni de la página: la clave los fija para compartir caché.
-const cachedFacets = unstable_cache(async (filters: TenderFilters) => facetsLive(client(), filters), ["lf-facets-v2"], {
+const cachedFacets = unstable_cache(async (filters: TenderFilters) => facetsLive(client(), filters), ["lf-facets-v3"], {
   revalidate: 300,
   tags: [TENDERS_CACHE_TAG],
 });
@@ -105,7 +107,8 @@ const cachedOptions = unstable_cache(async () => optionsLive(client()), ["lf-opt
   revalidate: 900,
   tags: [TENDERS_CACHE_TAG],
 });
-const cachedSync = unstable_cache(async () => syncStatusLive(client()), ["lf-sync-v2"], {
+type SyncSource = "licitaciones" | "compra_agil";
+const cachedSync = unstable_cache(async (source: SyncSource = "licitaciones") => syncStatusLive(client(), source), ["lf-sync-v3"], {
   revalidate: 60,
   tags: [TENDERS_CACHE_TAG],
 });
@@ -169,9 +172,25 @@ export function getFilterSuggestions(
   );
 }
 
-/** Exportación (G-6): sin caché de datos, máximo 1.000 filas en SQL y en demo. */
+/**
+ * Exportación (G-6): sin caché de datos, máximo 1.000 filas en SQL y en demo. Exporta lo mismo que
+ * muestra la portada: si ninguna coincide con todas las palabras, las que tienen alguna.
+ */
 export function getExportRows(filters: TenderFilters): Promise<Guarded<{ rows: ExportRow[]; total: number }>> {
-  return guarded("export_tenders", { rows: [], total: 0 }, () => exportDemo(filters), () => exportLive(client(), filters));
+  const loosen = anyWordQuery(filters.q) !== null;
+  const loose: TenderFilters = { ...filters, match: "any" };
+  return guarded(
+    "export_tenders",
+    { rows: [], total: 0 },
+    () => {
+      const strict = exportDemo(filters);
+      return strict.total === 0 && loosen ? exportDemo(loose) : strict;
+    },
+    async () => {
+      const strict = await exportLive(client(), filters);
+      return strict.total === 0 && loosen ? exportLive(client(), loose) : strict;
+    },
+  );
 }
 
 export function getSitemapEntries(): Promise<Guarded<Array<{ code: string; lastModified: string }>>> {
@@ -181,6 +200,41 @@ export function getSitemapEntries(): Promise<Guarded<Array<{ code: string; lastM
     () => demoTenders().map((item) => ({ code: item.externalCode, lastModified: item.publishedAt })),
     () => cachedSitemap(),
   );
+}
+
+/**
+ * Búsqueda más amplia: si ninguna coincide con todas las palabras, se repite con alguna de ellas
+ * (búsqueda, facetas y agenda juntas, para que todo hable de la misma lista). Con facetas caídas y
+ * fuera de la primera página no se sabe si hubo coincidencias exactas, así que no se amplía.
+ */
+async function looseView(
+  filters: TenderFilters,
+  search: TenderSearchResult,
+  facets: SearchFacets | null,
+): Promise<{ search: TenderSearchResult; facets: SearchFacets | null } | null> {
+  if (filters.match === "any" || anyWordQuery(filters.q) === null) return null;
+  const strictTotal = facets?.total ?? (filters.page === 1 ? search.total : null);
+  if (strictTotal !== 0) return null;
+  const loose: TenderFilters = { ...filters, match: "any" };
+  const [looseSearch, looseFacets] = await Promise.all([cachedSearch(loose), facetsOrNull(loose)]);
+  if ((looseFacets?.total ?? looseSearch.total) === 0) return null;
+  return {
+    search: looseSearch,
+    facets:
+      looseFacets && facets
+        ? { ...looseFacets, mechanisms: looseMechanismCounts(facets.mechanisms, looseFacets.mechanisms) }
+        : looseFacets,
+  };
+}
+
+/** El estado de Compra Ágil es un complemento: si falla, la portada usa el de licitaciones. */
+async function compraAgilSyncOrUndefined(): Promise<SyncStatus | undefined> {
+  try {
+    return await cachedSync("compra_agil");
+  } catch (error) {
+    reportDataError("sync_status_compra_agil", error);
+    return undefined;
+  }
 }
 
 function unconfigured(filters: TenderFilters): DashboardData {
@@ -208,19 +262,37 @@ async function facetsOrNull(filters: TenderFilters): Promise<SearchFacets | null
   }
 }
 
-export async function getDashboardData(filters: TenderFilters): Promise<DashboardData> {
+/**
+ * `allowLoose: false` mantiene la búsqueda exacta (el feed de una búsqueda guardada no debe cambiar
+ * de criterio por su cuenta).
+ */
+export async function getDashboardData(
+  filters: TenderFilters,
+  { allowLoose = true }: { allowLoose?: boolean } = {},
+): Promise<DashboardData> {
   const env = getEnv();
-  if (env.DEMO_MODE === "true") return dashboardDemo(filters);
+  if (env.DEMO_MODE === "true") return dashboardDemo(filters, new Date(), { allowLoose });
   if (!hasPublicDatabaseConfig(env)) return unconfigured(filters);
   try {
-    const [search, metrics, options, sync, facets] = await Promise.all([
+    const [search, metrics, options, sync, syncCompraAgil, facets] = await Promise.all([
       cachedSearch(filters),
       cachedMetrics(mechanismOf(filters)),
       cachedOptions(),
-      cachedSync(),
+      cachedSync("licitaciones"),
+      compraAgilSyncOrUndefined(),
       facetsOrNull(filters),
     ]);
-    return { search, metrics, options, sync, facets, mode: "live" };
+    const loose = allowLoose ? await looseView(filters, search, facets) : null;
+    return {
+      search: loose?.search ?? search,
+      metrics,
+      options,
+      sync,
+      syncCompraAgil,
+      facets: loose ? loose.facets : facets,
+      looseMatch: Boolean(loose),
+      mode: "live",
+    };
   } catch (error) {
     const incidentId = reportDataError("dashboard", error);
     return {
@@ -238,7 +310,7 @@ export async function getSyncStatus(): Promise<{ sync: SyncStatus; mode: DataMod
   if (env.DEMO_MODE === "true") return { sync: dashboardDemo(emptyFiltersForDemo()).sync, mode: "demo" };
   if (!hasPublicDatabaseConfig(env)) return { sync: { lastSuccessfulAt: null, lastAttemptAt: null, status: "never" }, mode: "unconfigured" };
   try {
-    return { sync: await cachedSync(), mode: "live" };
+    return { sync: await cachedSync("licitaciones"), mode: "live" };
   } catch (error) {
     reportDataError("sync_status", error);
     return { sync: { lastSuccessfulAt: null, lastAttemptAt: null, status: "failed" }, mode: "error" };

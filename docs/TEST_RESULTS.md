@@ -22,7 +22,73 @@ Fechas: 21 y 22-dic-2026. Todos los números de este documento salen de ejecucio
 - Las pruebas de base de datos usan PGlite (PostgreSQL en memoria) con las migraciones reales del repositorio. No se usó Docker ni `supabase start`.
 - Supabase real: PostgreSQL 17.12 (us-east-1), al que se accede con el pooler de sesión.
 
+## Búsqueda más amplia (22-dic-2026)
+
+Puerta completa sobre el árbol local con sinónimos, "alguna de las palabras" y el estado por tipo de compra:
+
+| Paso | Comando | Resultado |
+| --- | --- | --- |
+| Lint | `npm run lint` | ✅ 0 errores y 0 warnings |
+| Tipos | `npm run typecheck` | ✅ sin errores |
+| Pruebas | `npm test` | ✅ **239/239** en 20 archivos: 175 unitarias y 64 de base de datos |
+| Build | `npm run build` | ✅ 18 rutas |
+| Auditoría | `npm audit --omit=dev` | ✅ 0 vulnerabilidades |
+| E2E | Playwright, escritorio y móvil | ✅ **68 aprobadas, 2 omitidas** (35 pruebas × 2 proyectos); las omitidas son las mismas de antes |
+
+Pruebas nuevas:
+
+- **`tests/unit/search-query.test.ts` (13):**
+  - variantes con y sin tildes, en plural y sólo con palabras completas;
+  - comillas, guion y códigos no se expanden;
+  - tope de 8 variantes;
+  - ninguna frase repetida entre grupos;
+  - "alguna de las palabras";
+  - `filterArgs` no envía `p_q_alt` sin sinónimos;
+  - conteo de pestañas en el respaldo;
+  - demo con sinónimos, respaldo y feed sin ampliar.
+- **`tests/db/broader-search.test.ts` (8):**
+  - sin variantes se comporta como antes;
+  - «sitio web» aparece al buscar «pagina web» y va después de las coincidencias exactas;
+  - SQL ignora la variante 9;
+  - las facetas cuentan lo mismo que la búsqueda;
+  - `or` de websearch funciona;
+  - "de la" sigue cayendo al nombre;
+  - `get_sync_status` por fuente y con un valor desconocido;
+  - `anon` no ejecuta `private.search_query`.
+- **`tests/e2e/search.spec.ts` (3 × 2 proyectos):** el aviso de sinónimos, el respaldo con su conteo en la pestaña, y que las comillas desactivan ambos.
+
+Ajuste de una prueba existente: `home.spec.ts` › "searches and opens a tender in demo mode" falló 2 veces en 3 corridas completas, cada una con un síntoma distinto:
+
+- el clic llegó antes de hidratar y abrió la ficha completa en vez de la vista rápida;
+- con la máquina cargada, la portada tardó más de 30 s.
+
+Ahora, si el clic abre la ficha completa, vuelve al listado y reintenta. Con 8 repeticiones y 8 workers pasó 16 de 16.
+
+Playwright 1.66.1 pide Chromium 1260 y en esta máquina está el 1248. Se usó `PLAYWRIGHT_CHROMIUM_EXECUTABLE` apuntando al 1248, como en las corridas anteriores.
+
+### Contra la base real
+
+- **Migración 0008** aplicada en Supabase el 22-dic-2026. Como `anon`, las llamadas de la versión anterior funcionan igual: `search_tenders` sin `p_q_alt` (25 resultados para «aseo») y `get_sync_status()` sin argumento.
+- **Efecto de los sinónimos**, en la ventana de 7 días, con la ruta de datos de la app (`facetsLive` y `searchLive` con la clave publicable):
+
+  | Búsqueda | Todas: exacta → con sinónimos | Compras ágiles: exacta → con sinónimos |
+  | --- | --- | --- |
+  | limpieza | 87 → 177 | 37 → 109 |
+  | aseo | 112 → 177 | 75 → 109 |
+  | mantenimiento | 201 → 407 | 62 → 227 |
+  | fumigacion | 1 → 14 | 1 → 13 |
+  | basura | 8 → 79 | 5 → 43 |
+  | uniformes | 13 → 42 | 6 → 18 |
+  | guardias | 18 → 34 | 10 → 13 |
+
+- **Orden:** con 50 resultados por página, las exactas tienen relevancia ≥ 1 y las que entran por sinónimo, < 1. En «fumigacion», la única exacta va primera y las 13 por sinónimo después.
+- **App local en modo real** (`next start` con `.env.local`, 1425×880 y Pixel 7):
+  - «notebook ambulancia» muestra 10 licitaciones con el aviso "Ninguna licitación tiene todas las palabras…";
+  - «vacunacion pagina web» en compras ágiles muestra 7, con las pestañas 7 / 7 / 14, iguales a lo que muestra cada una al abrirla;
+  - la cabecera dice "Compras ágiles: última actualización exitosa…" en esa pestaña.
+
 ## Compra Ágil y selector "Tipo de compra" (22-dic-2026)
+
 
 Puerta completa sobre el árbol local, que incluye el rediseño, Compra Ágil y "Ver más" en las facetas:
 

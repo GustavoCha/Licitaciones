@@ -57,8 +57,9 @@ export default function MethodologyPage() {
             (productos, montos, fechas y condiciones). Una ficha sin cambios se vuelve a revisar completa cada 72 horas.
           </p>
           <p>
-            La portada indica hace cuánto fue la última actualización exitosa. Si los datos tienen más de dos horas, verás
-            un aviso.
+            Licitaciones y compras ágiles se actualizan por separado. La portada indica hace cuánto fue la última
+            actualización exitosa del tipo de compra que estás viendo (en «Todas», la más antigua de las dos). Si los datos
+            tienen más de dos horas, verás un aviso.
           </p>
         </Section>
 
@@ -69,8 +70,23 @@ export default function MethodologyPage() {
               Usa comillas para una frase exacta (<code>&quot;aseo industrial&quot;</code>) y un guion para excluir una palabra
               (<code>aseo -arriendo</code>).
             </li>
+            <li>
+              También se buscan sinónimos habituales en compras públicas: «página web» encuentra «sitio web», «aseo» encuentra
+              «limpieza» y «mantención» encuentra «mantenimiento». Lo que escribas entre comillas se busca tal cual, sin sinónimos.
+            </li>
+            <li>
+              Se exigen todas las palabras. Si ninguna compra las tiene todas, verás las que tienen alguna, con un aviso sobre la
+              lista.
+            </li>
             <li>Se busca en el nombre, los productos solicitados, la descripción y el organismo. Cada resultado indica dónde coincidió.</li>
-            <li>Con texto de búsqueda, los resultados se ordenan por relevancia: pesa más una coincidencia en el nombre que en la descripción.</li>
+            <li>
+              Con texto de búsqueda, los resultados se ordenan por relevancia: primero lo que coincide con lo que escribiste y después
+              lo que coincide por un sinónimo; pesa más una coincidencia en el nombre que en la descripción.
+            </li>
+            <li>
+              De muchas compras ágiles sólo tenemos el nombre: su descripción y sus productos se descargan de a una y de forma
+              gradual, así que algunas se encuentran sólo por el nombre.
+            </li>
           </ul>
         </Section>
 

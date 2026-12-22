@@ -118,6 +118,53 @@ Límites conocidos:
 - **Cuota.** No se sabe si la v2 comparte la cuota diaria con la v1.
 - **Producción aún sin compras ágiles.** La base no las tendrá hasta subir este código a `main` y que corra el primer sync.
 
+## Búsqueda más amplia (22-dic-2026)
+
+Pedido: entender por qué otro buscador mostraba 22 compras ágiles para «pagina web» y LicitaFoco ninguna, y ampliar la búsqueda. El diagnóstico, con datos reales, encontró cuatro causas:
+
+- Sólo el nombre de 4.135 de las 4.265 compras ágiles. Por ejemplo, la de vacunación aparece allá porque su producto dice «pagina web».
+- Una sincronización programada que GitHub casi no ejecutó.
+- La ventana de 7 días.
+- La búsqueda exige todas las palabras.
+
+Este cambio resuelve la última; las demás están en [PRODUCT_DECISIONS.md](PRODUCT_DECISIONS.md#j-búsqueda-más-amplia-22-dic-2026).
+
+| Área | Qué hay ahora |
+| --- | --- |
+| Sinónimos | 29 grupos de equivalencias de compras públicas en `src/lib/search-query.ts`, como «página web», «sitio web» y «portal web», o «aseo» y «limpieza». Se arman variantes de lo escrito, como máximo 8, que SQL combina con OR. Lo escrito entre comillas, lo excluido con guion y los códigos no se tocan |
+| Orden | Lo que calza con lo escrito va antes que lo que calza sólo por un sinónimo (+1 de relevancia) |
+| Respaldo | Si nada tiene todas las palabras, la portada, las facetas, la agenda y la exportación muestran lo que tiene alguna; el feed no |
+| Aviso | Bajo el título de resultados se nombran los sinónimos sumados y, si corresponde, que se muestran las que tienen alguna palabra; también se explica cómo buscar lo exacto con comillas |
+| Pestañas | En el respaldo, cada pestaña anuncia lo que mostrará al abrirla |
+| Actualización | La cabecera y el aviso de datos atrasados usan el estado del tipo de compra que se ve; en «Todas», el más atrasado |
+| Ayuda | "Cómo funciona" explica sinónimos, respaldo, el orden y que de muchas compras ágiles sólo hay nombre |
+
+Piezas técnicas:
+
+- **Migración `202612220008_broader_search`**, aplicada en Supabase:
+  - `private.search_query`;
+  - `p_q_alt` en las funciones de búsqueda;
+  - `get_sync_status(p_source)`.
+
+  Es compatible con la versión anterior de la aplicación. Ver [MIGRATIONS.md](MIGRATIONS.md).
+- **Datos:**
+  - `filterArgs` envía las variantes y el modo "alguna" (`src/lib/data/live.ts`);
+  - `looseView` decide el respaldo (`src/lib/data/index.ts`);
+  - `looseMechanismCounts` arma las pestañas (`src/lib/mechanism.ts`).
+- **Demo:** las mismas variantes y el mismo respaldo (`src/lib/data/demo.ts`).
+
+Efecto medido sobre datos reales (todas / compras ágiles; exacta y luego con sinónimos):
+
+| Búsqueda | Todas | Compras ágiles |
+| --- | --- | --- |
+| limpieza | 87 → 177 | 37 → 109 |
+| mantenimiento | 201 → 407 | 62 → 227 |
+| fumigacion | 1 → 14 | 1 → 13 |
+| basura | 8 → 79 | 5 → 43 |
+| uniformes | 13 → 42 | 6 → 18 |
+
+Con «pagina web», en compras ágiles el respaldo muestra las que dicen «web» en el nombre. La compra de vacunación sólo aparecerá cuando se descargue su detalle, y la de INAPI está fuera de la ventana.
+
 ## Qué cambió
 
 ### Ingesta (ETL)
@@ -252,6 +299,7 @@ Ver [MIGRATIONS.md](MIGRATIONS.md).
 
 - B-10, con un código Modular;
 - Q-5 junto con L-6: "¿Quisiste decir…?" con `pg_trgm` y "Quita el filtro X para ver N más";
+- ampliar la lista de sinónimos con lo que se busque sin resultados (requiere registrar búsquedas, ver decisión 6);
 - UX-5, con un catálogo UNSPSC;
 - G-5: `.ics` de todas las seguidas;
 - G-7: PWA;

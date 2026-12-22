@@ -33,7 +33,7 @@ function mechanismOptions(filters: TenderFilters, facets: SearchFacets | null, n
     count: !facets
       ? null
       : value === "todas"
-        ? (counts.get("licitacion") ?? 0) + (counts.get("compra_agil") ?? 0)
+        ? (counts.get("todas") ?? (counts.get("licitacion") ?? 0) + (counts.get("compra_agil") ?? 0))
         : (counts.get(value) ?? 0),
     href: hrefWith(filters, { mecanismo: MECHANISM_PARAM[value], ...(value === "compra_agil" ? { tipo: null } : {}) }, now),
     active: value === current,

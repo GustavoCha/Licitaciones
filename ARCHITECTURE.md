@@ -135,9 +135,9 @@ Todas las RPC públicas son `SECURITY DEFINER`, usan `search_path = ''` y nombre
 | `get_similar_tenders` | Abiertas que comparten categoría UNSPSC o área. |
 | `get_filter_suggestions` | Organismo, comuna o categoría, bajo demanda y con tope. Nunca entrega el catálogo completo. |
 | `get_filter_options` | Sólo catálogos pequeños: áreas, regiones, estados, monedas y tipos. |
-| `get_tender_metrics`, `get_sync_status`, `get_sitemap_entries` | Métricas, estado (sólo fechas y estado, nunca errores, y sólo de las licitaciones) y sitemap. |
+| `get_tender_metrics`, `get_sync_status`, `get_sitemap_entries` | Métricas, estado y sitemap. El estado trae sólo fechas y estado, nunca errores; por defecto es el de las licitaciones y con `p_source => 'compra_agil'` el de Compra Ágil. |
 
-`search_tenders`, `search_facets`, `export_tenders` y `get_tender_metrics` reciben `p_mechanism`. Acepta `licitacion` (valor por defecto), `compra_agil` o `todas`. `search_facets` agrega `mechanisms`, el conteo de cada mecanismo sin su propio filtro, que alimenta el selector "Tipo de compra" de la portada.
+`search_tenders`, `search_facets`, `export_tenders` y `get_tender_metrics` reciben `p_mechanism`. Las tres primeras reciben además `p_q_alt`, con las variantes de la búsqueda (ver Búsqueda). Acepta `licitacion` (valor por defecto), `compra_agil` o `todas`. `search_facets` agrega `mechanisms`, el conteo de cada mecanismo sin su propio filtro, que alimenta el selector "Tipo de compra" de la portada.
 
 ### Búsqueda
 
@@ -151,8 +151,10 @@ Todas las RPC públicas son `SECURITY DEFINER`, usan `search_path = ''` y nombre
   | C | descripción |
   | D | organismo y código |
 
-- **Consulta.** Usa `websearch_to_tsquery`, que admite frases entre comillas, `-exclusión` y `or`.
-- **Respuesta.** Con `q`, el orden por defecto es la relevancia (`ts_rank_cd`). Cada fila trae un extracto con `ts_headline` del campo que coincidió y la lista `matched_fields`.
+- **Consulta.** Usa `websearch_to_tsquery`, que admite frases entre comillas, `-exclusión` y `or`. Exige todas las palabras.
+- **Sinónimos.** `src/lib/search-query.ts` tiene una lista corta de equivalencias de compras públicas («página web», «sitio web» y «portal web»; «aseo» y «limpieza»; «mantención» y «mantenimiento»…). Con ella arma variantes de lo escrito y las envía en `p_q_alt`. `private.search_query` las combina con OR, con un máximo de 8. Cada variante sigue exigiendo todas sus palabras. Lo escrito entre comillas, lo excluido con guion y los códigos no se cambian. La lista vive en TypeScript para que el modo demo use exactamente las mismas variantes.
+- **Alguna de las palabras.** Si nada coincide con todas, `getDashboardData` repite la búsqueda, las facetas y la agenda con `match: "any"`, que envía `"aseo or oficinas"`. La portada lo avisa sobre la lista y la exportación hace lo mismo. Sólo aplica con dos o más palabras con contenido y sin comillas, guiones ni códigos. Si las facetas fallaron y no es la primera página, no se amplía, porque no se sabe si hubo coincidencias exactas. El feed Atom nunca se amplía. Las pestañas anuncian lo que mostrará cada una al abrirla (`looseMechanismCounts`): sus coincidencias exactas si las hay y, si no, las que tienen alguna palabra.
+- **Respuesta.** Con `q`, el orden por defecto es la relevancia (`ts_rank_cd`), más 1 para lo que calza con lo escrito: así va antes que lo que calza sólo por un sinónimo. Cada fila trae un extracto con `ts_headline` del campo que coincidió y la lista `matched_fields`.
 - **Montos.** Se comparan sólo dentro de una moneda, CLP si no se elige otra.
 - **Un solo filtro.** `private.tender_matches` contiene todos los predicados. `tender_search` y `search_facets` filtran con ella, así que la lista, la agenda y las facetas siempre cuentan lo mismo (lo vigila `tests/db/facets.test.ts`).
 

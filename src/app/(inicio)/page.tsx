@@ -22,10 +22,11 @@ import { plural } from "@/lib/glossary";
 import { MECHANISM_COPY, mechanismHome, mechanismOf } from "@/lib/mechanism";
 import type { MechanismValue } from "@/lib/types";
 import { AGENDA_COOKIE, AGENDA_HIDDEN } from "@/lib/preferences";
+import { expandSearch } from "@/lib/search-query";
 import { parseTenderFilters, type RawSearchParams } from "@/lib/search-params";
 import { assessSyncHealth, type SyncHealth } from "@/lib/sync-health";
 import { formatAge, formatDateRange, formatDateTime, publicDateWindow } from "@/lib/time";
-import type { DashboardMetrics } from "@/lib/types";
+import type { DashboardData, DashboardMetrics, SyncStatus } from "@/lib/types";
 import { activeFilters, hrefWith, type ActiveFilter } from "@/lib/url";
 
 export const revalidate = 300;
@@ -55,18 +56,38 @@ function searchLabel(q: string | undefined, chips: ActiveFilter[], mechanism: Me
     .concat(others.length > 2 ? ` + ${others.length - 2}` : "", suffix);
 }
 
+type SyncView = { sync: SyncStatus; subject: string | null };
+
+/**
+ * Estado de la sincronización que corresponde a la vista: licitaciones y compras ágiles se cargan
+ * por separado. En "Todas" se muestra la más atrasada y se nombra. Si el estado de Compra Ágil no
+ * se pudo leer, se usa el de licitaciones.
+ */
+function syncFor(data: DashboardData, mechanism: MechanismValue): SyncView {
+  const compraAgil = data.syncCompraAgil;
+  if (mechanism === "licitacion" || !compraAgil) return { sync: data.sync, subject: null };
+  if (mechanism === "compra_agil") return { sync: compraAgil, subject: "Compras ágiles" };
+  const time = (sync: SyncStatus) => (sync.lastSuccessfulAt ? Date.parse(sync.lastSuccessfulAt) : Number.NEGATIVE_INFINITY);
+  return time(compraAgil) < time(data.sync)
+    ? { sync: compraAgil, subject: "Compras ágiles" }
+    : { sync: data.sync, subject: "Licitaciones" };
+}
+
 /** Aviso de datos atrasados: una línea, porque la cabecera ya muestra el estado en ámbar. */
-function SyncBanner({ health, lastSuccessfulAt }: { health: SyncHealth; lastSuccessfulAt: string | null }) {
+function SyncBanner({ health, lastSuccessfulAt, subject }: { health: SyncHealth; lastSuccessfulAt: string | null; subject: string | null }) {
   if (health.state !== "stale" && health.state !== "never") return null;
   const age = formatAge(lastSuccessfulAt) ?? "hace varias horas";
   return (
     <div className="mb-4 flex items-start gap-2 rounded-md border border-soon/30 bg-soon-tint px-3 py-1.5 text-[13px] leading-5 text-ink" role="status">
       <AlertTriangle className="mt-0.5 size-4 shrink-0 text-soon" aria-hidden="true" />
       {health.state === "never" ? (
-        <p>Todavía no hay una carga exitosa desde Mercado Público; los resultados pueden estar incompletos.</p>
+        <p>
+          Todavía no hay una carga exitosa{subject ? ` de ${subject.toLowerCase()}` : ""} desde Mercado Público; los resultados
+          pueden estar incompletos.
+        </p>
       ) : (
         <p>
-          <span className="font-semibold">Datos de {age}.</span>{" "}
+          <span className="font-semibold">{subject ? `${subject}: datos de ${age}.` : `Datos de ${age}.`}</span>{" "}
           <span className="sm:hidden">Última carga: {formatDateTime(lastSuccessfulAt)}.</span>
           <span className="hidden sm:inline">
             Lo que ves es la última carga exitosa ({formatDateTime(lastSuccessfulAt)}); lo publicado después aparecerá con la próxima.
@@ -74,6 +95,31 @@ function SyncBanner({ health, lastSuccessfulAt }: { health: SyncHealth; lastSucc
         </p>
       )}
     </div>
+  );
+}
+
+/** «a», «b» y «c». */
+function quotedList(values: string[]): string {
+  const quoted = values.map((value) => `«${value}»`);
+  return quoted.length > 1 ? `${quoted.slice(0, -1).join(", ")} y ${quoted.at(-1)}` : (quoted[0] ?? "");
+}
+
+/**
+ * Explica por qué aparecen resultados sin todas las palabras escritas: sinónimos sumados y, si
+ * ninguna las tenía todas, que se muestran las que tienen alguna. Dice cómo volver a lo exacto.
+ */
+function QueryNote({ q, synonyms, loose, noun }: { q?: string; synonyms: string[]; loose: boolean; noun: string }) {
+  if (!q || (!loose && !synonyms.length)) return null;
+  return (
+    <p className="mt-1 max-w-[46rem] text-sm leading-6 text-ink-2" data-testid="nota-busqueda">
+      {loose && (
+        <span className="font-medium text-ink">
+          Ninguna {noun} tiene todas las palabras de «{q}», así que mostramos las que tienen alguna.{" "}
+        </span>
+      )}
+      {synonyms.length > 0 && <>También buscamos {quotedList(synonyms)}. </>}
+      Para buscar exactamente lo que escribiste, ponlo entre comillas.
+    </p>
   );
 }
 
@@ -102,16 +148,18 @@ export default async function Home({ searchParams }: { searchParams: Promise<Raw
   const filters = parseTenderFilters(raw, now);
   const [data, cookieStore] = await Promise.all([getDashboardData(filters), cookies()]);
   const agendaHidden = cookieStore.get(AGENDA_COOKIE)?.value === AGENDA_HIDDEN;
-  const health = assessSyncHealth(data.sync, now, getEnv().SYNC_STALE_AFTER_HOURS);
-  const age = formatAge(data.sync.lastSuccessfulAt, now);
+  const mechanism = mechanismOf(filters);
+  const { sync, subject } = syncFor(data, mechanism);
+  const health = assessSyncHealth(sync, now, getEnv().SYNC_STALE_AFTER_HOURS);
+  const age = formatAge(sync.lastSuccessfulAt, now);
   const syncLabel =
-    data.mode === "demo" ? "Modo demostración" : data.sync.lastSuccessfulAt ? `Actualizado ${age}` : "Sin sincronización exitosa";
+    data.mode === "demo" ? "Modo demostración" : sync.lastSuccessfulAt ? `Actualizado ${age}` : "Sin sincronización exitosa";
+  const syncTitle = `${subject ? `${subject}: ú` : "Ú"}ltima actualización exitosa: ${formatDateTime(sync.lastSuccessfulAt)}`;
   const chips = activeFilters(filters, data.options, now);
   const filterCount = chips.filter((chip) => chip.key !== "q").length;
   const windowLabel = `${formatDateRange(filters.publishedFrom, filters.publishedTo)}, hora de Chile`;
   const window = publicDateWindow(now);
   const total = data.search.total;
-  const mechanism = mechanismOf(filters);
   const label = searchLabel(filters.q, chips, mechanism);
   const currentSearch = label ? { href: hrefWith(filters, {}, now), label } : null;
   // Inicio de la ventana en hora de Chile (con su horario de verano), como instante UTC.
@@ -120,13 +168,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<Raw
   const resetHref = mechanismHome(filters);
 
   return (
-    <AppShell mode={data.mode} syncLabel={syncLabel} syncTitle={`Última actualización exitosa: ${formatDateTime(data.sync.lastSuccessfulAt)}`}
+    <AppShell mode={data.mode} syncLabel={syncLabel} syncTitle={syncTitle}
       stale={data.mode === "live" && (health.state === "stale" || health.state === "never")}
     >
       <section aria-labelledby="titulo-portada" className="border-b border-rule bg-white">
         <div className="mx-auto max-w-[1440px] px-4 pb-6 pt-5 sm:px-6 lg:px-8 lg:pt-6">
           <DataNotice mode={data.mode} message={data.errorMessage} incidentId={data.incidentId} />
-          {data.mode === "live" && <SyncBanner health={health} lastSuccessfulAt={data.sync.lastSuccessfulAt} />}
+          {data.mode === "live" && <SyncBanner health={health} lastSuccessfulAt={sync.lastSuccessfulAt} subject={subject} />}
 
           <MechanismSwitch filters={filters} facets={data.facets} now={now} />
           <h1
@@ -224,6 +272,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Raw
                 {plural(total, `${copy.one} encontrada`, `${copy.many} encontradas`)}
               </h2>
               <p className="mt-0.5 text-sm text-ink-2">Publicadas del {windowLabel}.</p>
+              <QueryNote q={filters.q} synonyms={expandSearch(filters.q).synonyms} loose={Boolean(data.looseMatch)} noun={copy.one} />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <SortMenu filters={filters} />

@@ -15,6 +15,7 @@ Las migraciones viven en `supabase/migrations/` y se aplican en orden de nombre.
 | 202612210005 | `search_snippet_source` | Sí | DB1 (24 pruebas en total) |
 | 202612210006 | `search_facets` | Sí | `tests/db/facets.test.ts` (5 pruebas) |
 | 202612220007 | `compra_agil` | Sí (22-dic-2026) | `tests/db/compra-agil.test.ts` (9 pruebas) |
+| 202612220008 | `broader_search` | Sí (22-dic-2026) | `tests/db/broader-search.test.ts` (8 pruebas) |
 
 Cada migración quedó registrada en `supabase_migrations.schema_migrations`, así que `supabase db push` no las vuelve a aplicar.
 
@@ -31,7 +32,7 @@ Sin CLI, cada archivo se aplica en una sola transacción, en orden:
 
 ```powershell
 psql "$env:DATABASE_URL" -1 -v ON_ERROR_STOP=1 -f supabase/migrations/202612210001_phase0_security_and_data_quality.sql
-# … 0002, 0003, 0004, 0005, 0006, 0007
+# … 0002, 0003, 0004, 0005, 0006, 0007, 0008
 psql "$env:DATABASE_URL" -c "insert into supabase_migrations.schema_migrations(version, name, statements) values ('202612210001','phase0_security_and_data_quality','{}') on conflict do nothing"
 psql "$env:DATABASE_URL" -c "notify pgrst, 'reload schema'"
 ```
@@ -41,7 +42,7 @@ Con `psql -c`, usa sólo ASCII en los literales: en Windows, los acentos dentro 
 Para probar todas las migraciones sin Docker:
 
 ```powershell
-npm run test:db   # PGlite en memoria con las migraciones reales, 56 pruebas
+npm run test:db   # PGlite en memoria con las migraciones reales, 64 pruebas
 ```
 
 ## Detalle por migración
@@ -135,6 +136,17 @@ npm run test:db   # PGlite en memoria con las migraciones reales, 56 pruebas
   1. Borrar las compras ágiles con `cleanup_compras_agiles(8)` o con `delete … where mechanism = 'compra_agil'`.
   2. Recrear las funciones con la firma de 0006; `tender_search` y `search_facets` están en 202612210006, `search_tenders` y `export_tenders` en 202612210003, y `get_tender_metrics` en 202612210001.
   3. La columna, el cursor y `sync_runs.source` pueden quedar sin uso.
+
+### 202612220008 · Búsqueda más amplia y estado por fuente
+
+- **Para qué:** el 22-dic-2026, comparando con otro buscador, «pagina web» no encontraba compras que dicen «sitio web», y una búsqueda de varias palabras sin coincidencias exactas no mostraba nada. Además, la cabecera sólo informaba la actualización de las licitaciones, también en la pestaña de compras ágiles.
+- **Hace:**
+  - **`private.search_query(p_q, p_alternatives)`.** Arma la consulta: `websearch_to_tsquery` de lo escrito, combinado con OR con cada variante. Usa como máximo 8 variantes de 200 caracteres cada una. Si lo escrito son sólo palabras vacías ("de la"), no suma variantes, para que la búsqueda siga cayendo al nombre (LIKE). No la ejecutan `anon` ni `authenticated`.
+  - **`p_q_alt text[]`.** Lo reciben `search_tenders`, `export_tenders` y `search_facets`, y las privadas `tender_matches` y `tender_search`. Lleva las variantes con sinónimos que arma la aplicación (`src/lib/search-query.ts`). La relevancia suma 1 a lo que calza con lo escrito (`ts_rank_cd` con normalización 32 queda bajo 1), así que va antes que lo que calza sólo por un sinónimo. Fuera de eso, los cuerpos son los de 0007: la migración se generó desde ellos y la diferencia se revisó línea por línea.
+  - **"Alguna de las palabras".** No tiene SQL propio: la aplicación envía `"aseo or oficinas"` en `p_q`, que `websearch_to_tsquery` ya entiende.
+  - **`get_sync_status(p_source)`.** Admite `'licitaciones'` (valor por defecto) o `'compra_agil'`; cualquier otro valor se trata como licitaciones. Sigue devolviendo sólo fechas y estado.
+- **Compatibilidad:** `p_q_alt` y `p_source` son opcionales y van al final. Por eso la versión anterior de la aplicación funciona igual con esta base, lo que se verificó como `anon` el 22-dic-2026: búsqueda sin `p_q_alt` y estado sin argumento. A la inversa, la aplicación nueva no envía `p_q_alt` cuando no hay sinónimos y pide el estado de licitaciones sin argumento.
+- **Recuperación:** recrear las cinco funciones de búsqueda y `get_sync_status()` con los cuerpos de 0007, y borrar `private.search_query`. No hay datos involucrados.
 
 ## Verificaciones útiles después de migrar
 
