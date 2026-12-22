@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { exportDemo, fold, parseQuery, searchDemo, similarDemo, suggestionsDemo } from "@/lib/data/demo";
+import { exportDemo, facetsDemo, fold, parseQuery, searchDemo, similarDemo, suggestionsDemo } from "@/lib/data/demo";
 import { parseTenderFilters } from "@/lib/search-params";
 
 const now = new Date("2026-12-21T15:00:00Z");
@@ -74,5 +74,65 @@ describe("demo public API helpers", () => {
     const similar = similarDemo("DEMO-5510-9-LE26", 4, now);
     expect(similar.every((item) => item.externalCode !== "DEMO-5510-9-LE26")).toBe(true);
     expect(similarDemo("DEMO-8888", 4, now)).toEqual([]);
+  });
+});
+
+describe("demo facets mirror search_facets", () => {
+  const facets = (raw: Record<string, string>) => facetsDemo(parseTenderFilters(raw, now), now);
+
+  it("totals match the search for the same filters", () => {
+    const cases: Record<string, string>[] = [{}, { q: "aseo" }, { tipo: "LE" }, { region: "Región de Valparaíso" }];
+    for (const raw of cases) {
+      expect(facets(raw).total).toBe(search(raw).total);
+    }
+  });
+
+  it("counts each facet without its own filter", () => {
+    const all = facets({});
+    const filtered = facets({ region: "Región de Valparaíso" });
+    expect(filtered.regions).toEqual(all.regions);
+    expect(filtered.total).toBeLessThan(all.total);
+    expect(filtered.tenderTypes.reduce((sum, item) => sum + item.count, 0)).toBe(filtered.total);
+  });
+
+  it("lays out 14 closing days from today and matches the day filter", () => {
+    const result = facets({});
+    expect(result.closingDays).toHaveLength(14);
+    expect(result.closingDays[0]?.date).toBe("2026-12-21");
+    const busy = result.closingDays.find((day) => day.count > 0)!;
+    expect(search({ cierreDesde: busy.date, cierreHasta: busy.date }).total).toBe(busy.count);
+    // Elegir un día no cambia la agenda: se cuenta sin el filtro de cierre.
+    expect(facets({ cierreDesde: busy.date, cierreHasta: busy.date }).closingDays).toEqual(result.closingDays);
+  });
+});
+
+describe("mecanismo: licitaciones, compras ágiles o todas", () => {
+  const facets = (raw: Record<string, string>) => facetsDemo(parseTenderFilters(raw, now), now);
+  const codes = (raw: Record<string, string>) => search(raw).items.map((item) => item.externalCode);
+
+  it("shows only licitaciones by default, like before Compra Ágil", () => {
+    expect(codes({}).some((code) => code.endsWith("-COT26"))).toBe(false);
+    expect(codes({ mecanismo: "compra-agil" }).every((code) => code.endsWith("-COT26"))).toBe(true);
+    expect(search({ mecanismo: "todas" }).total).toBe(search({}).total + search({ mecanismo: "compra-agil" }).total);
+  });
+
+  it("counts both mechanisms with the other filters and without its own", () => {
+    const cases: Record<string, string>[] = [{}, { mecanismo: "compra-agil" }, { mecanismo: "todas" }, { region: "Región de Valparaíso" }];
+    for (const raw of cases) {
+      const result = facets(raw);
+      const byValue = Object.fromEntries(result.mechanisms.map((item) => [item.value, item.count]));
+      expect(byValue.licitacion).toBe(search({ ...raw, mecanismo: "" }).total);
+      expect(byValue.compra_agil).toBe(search({ ...raw, mecanismo: "compra-agil" }).total);
+      expect(result.total).toBe(search(raw).total);
+    }
+  });
+
+  it("opens the Compra Ágil tab when the search is a Compra Ágil code", () => {
+    expect(parseTenderFilters({ q: "DEMO-2676-1008-COT26" }, now).mechanism).toBe("compra_agil");
+    expect(parseTenderFilters({ codigo: "demo-2676-1008-cot26" }, now).mechanism).toBe("compra_agil");
+    expect(parseTenderFilters({ q: "DEMO-2676-1008-COT26", mecanismo: "todas" }, now).mechanism).toBe("todas");
+    expect(parseTenderFilters({ q: "escritorios" }, now).mechanism).toBe("licitacion");
+    expect(parseTenderFilters({ mecanismo: "otra" }, now).mechanism).toBe("licitacion");
+    expect(codes({ q: "DEMO-2676-1008-COT26" })).toEqual(["DEMO-2676-1008-COT26"]);
   });
 });

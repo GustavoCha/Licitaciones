@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 import { AppShell } from "@/components/app-shell";
-import { SourceFooter } from "@/components/source-footer";
 import { TENDER_TYPES } from "@/lib/glossary";
 
 export const metadata: Metadata = {
@@ -14,11 +13,11 @@ export const metadata: Metadata = {
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <section aria-labelledby={id} className="border-t border-slate-200 py-6">
-      <h2 id={id} className="text-lg font-semibold text-slate-950">
+    <section aria-labelledby={id} className="border-t border-rule py-6 first:border-t-0">
+      <h2 id={id} className="text-lg font-semibold text-ink">
         {title}
       </h2>
-      <div className="mt-3 space-y-3 text-[15px] leading-7 text-slate-700">{children}</div>
+      <div className="mt-3 space-y-3 text-[15px] leading-7 text-ink-2">{children}</div>
     </section>
   );
 }
@@ -26,12 +25,18 @@ function Section({ id, title, children }: { id: string; title: string; children:
 export default function MethodologyPage() {
   return (
     <AppShell current="metodologia">
-      <article className="mx-auto w-full max-w-[820px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
-        <h1 className="text-2xl font-bold tracking-[-0.025em] text-slate-950">Cómo funciona LicitaFoco</h1>
-        <p className="mt-2 text-[15px] leading-7 text-slate-700">
-          LicitaFoco reúne las licitaciones públicas recientes de Chile para que encuentres oportunidades rápido. Es una
-          herramienta independiente: la fuente oficial es siempre Mercado Público.
-        </p>
+      <div className="border-b border-rule bg-white">
+        <div className="mx-auto w-full max-w-[820px] px-4 py-7 sm:px-6 lg:px-8">
+          <h1 className="text-[34px] font-extrabold leading-[0.95] tracking-[-0.02em] text-ink [font-stretch:82%] sm:text-[44px]">
+            Cómo funciona LicitaFoco
+          </h1>
+          <p className="mt-3 text-[15px] leading-7 text-ink-2">
+            LicitaFoco reúne las licitaciones públicas recientes de Chile y las ordena por lo que más importa al postular: cuándo
+            cierran. Es una herramienta independiente: la fuente oficial es siempre Mercado Público.
+          </p>
+        </div>
+      </div>
+      <article className="mx-auto w-full max-w-[820px] px-4 py-4 sm:px-6 lg:px-8">
 
         <Section id="ventana" title="Qué licitaciones aparecen">
           <p>
@@ -69,6 +74,29 @@ export default function MethodologyPage() {
           </ul>
         </Section>
 
+        <Section id="herramientas" title="Agenda, vista rápida y seguimiento">
+          <ul className="list-disc space-y-1 pl-5">
+            <li>
+              La <strong>agenda de cierres</strong> de la portada cuenta cuántas licitaciones de tu búsqueda cierran cada uno de los
+              próximos 14 días. Elige un día para ver sólo esas.
+            </li>
+            <li>
+              Las listas de <strong>región, área y tipo</strong> muestran cuántas hay en cada opción con los demás filtros que elegiste.
+            </li>
+            <li>
+              Al abrir una licitación desde el listado se muestra una <strong>vista rápida</strong>; Esc o «Atrás» la cierran sin perder
+              tu lugar. La ficha completa sigue en su propia dirección.
+            </li>
+            <li>
+              En <strong>Seguidas</strong> ordenas tus licitaciones por etapa (por revisar, preparando oferta, oferta enviada), anotas
+              pendientes y descargas sus plazos para tu calendario.
+            </li>
+            <li>
+              Atajo de teclado: <kbd className="rounded border border-rule bg-paper px-1.5 text-sm">/</kbd> lleva al buscador.
+            </li>
+          </ul>
+        </Section>
+
         <Section id="montos" title="Montos y monedas">
           <p>
             El monto es la estimación que publica el organismo. «No informado» significa que la ficha no trae monto;
@@ -98,7 +126,7 @@ export default function MethodologyPage() {
           <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[64px_minmax(0,1fr)]">
             {Object.entries(TENDER_TYPES).map(([code, label]) => (
               <div key={code} className="contents">
-                <dt className="font-mono font-semibold text-slate-900">{code}</dt>
+                <dt className="num font-semibold text-ink">{code}</dt>
                 <dd>{label}</dd>
               </div>
             ))}
@@ -118,12 +146,11 @@ export default function MethodologyPage() {
 
         <Section id="privacidad" title="Privacidad">
           <p>
-            No hay cuentas. Tus licitaciones seguidas, las descartadas, tus búsquedas recientes y la fecha de tu última visita
-            se guardan sólo en este navegador. LicitaFoco no guarda nombres, RUT, correos ni teléfonos de funcionarios o
+            No hay cuentas. Tus licitaciones seguidas, sus etapas y notas, las descartadas, tus búsquedas recientes y la fecha de
+            tu última visita se guardan sólo en este navegador. LicitaFoco no guarda nombres, RUT, correos ni teléfonos de funcionarios o
             proveedores que puedan venir en los datos de origen.
           </p>
         </Section>
-        <SourceFooter />
       </article>
     </AppShell>
   );

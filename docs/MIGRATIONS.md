@@ -2,7 +2,7 @@
 
 Las migraciones viven en `supabase/migrations/` y se aplican en orden de nombre. Ninguna borra licitaciones ni ítems. Una migración aplicada **no se edita**: un cambio posterior va en un archivo nuevo, y la prueba DB1 "las migraciones nuevas van después de las aplicadas" vigila el orden.
 
-## Estado en el proyecto Supabase (21-dic-2026)
+## Estado en el proyecto Supabase (22-dic-2026)
 
 | Versión | Archivo | Aplicada en Supabase | Probada con PGlite |
 | --- | --- | --- | --- |
@@ -13,6 +13,8 @@ Las migraciones viven en `supabase/migrations/` y se aplican en orden de nombre.
 | 202612210003 | `search_and_public_api` | Sí | DB1 |
 | 202612210004 | `tender_updated_at` | Sí | DB1 |
 | 202612210005 | `search_snippet_source` | Sí | DB1 (24 pruebas en total) |
+| 202612210006 | `search_facets` | Sí | `tests/db/facets.test.ts` (5 pruebas) |
+| 202612220007 | `compra_agil` | Sí (22-dic-2026) | `tests/db/compra-agil.test.ts` (9 pruebas) |
 
 Cada migración quedó registrada en `supabase_migrations.schema_migrations`, así que `supabase db push` no las vuelve a aplicar.
 
@@ -29,7 +31,7 @@ Sin CLI, cada archivo se aplica en una sola transacción, en orden:
 
 ```powershell
 psql "$env:DATABASE_URL" -1 -v ON_ERROR_STOP=1 -f supabase/migrations/202612210001_phase0_security_and_data_quality.sql
-# … 0002, 0003, 0004, 0005
+# … 0002, 0003, 0004, 0005, 0006, 0007
 psql "$env:DATABASE_URL" -c "insert into supabase_migrations.schema_migrations(version, name, statements) values ('202612210001','phase0_security_and_data_quality','{}') on conflict do nothing"
 psql "$env:DATABASE_URL" -c "notify pgrst, 'reload schema'"
 ```
@@ -39,7 +41,7 @@ Con `psql -c`, usa sólo ASCII en los literales: en Windows, los acentos dentro 
 Para probar todas las migraciones sin Docker:
 
 ```powershell
-npm run test:db   # PGlite en memoria con las migraciones reales, 42 pruebas
+npm run test:db   # PGlite en memoria con las migraciones reales, 56 pruebas
 ```
 
 ## Detalle por migración
@@ -103,6 +105,36 @@ npm run test:db   # PGlite en memoria con las migraciones reales, 42 pruebas
 - **Hace:** `create or replace` de `private.tender_search` con la misma firma. `ts_headline` usa la descripción si coincide, luego los ítems y luego el título.
 - **Verificación real:** 50 de 50 resultados de "construccion" con el extracto marcado.
 - **Recuperación:** volver a aplicar la definición de 0003.
+
+### 202612210006 · Facetas con conteo y agenda de cierres
+
+- **Para qué:** el rediseño de la portada muestra cuántas licitaciones hay por región, área de negocio, tipo y día de cierre para la búsqueda actual.
+- **Hace:**
+  - **`private.tender_matches`.** Concentra en una sola función todos los predicados de filtro de la búsqueda (ventana pública, texto, código, región, comuna, organismo, estado, montos, tipo, cierre, novedades, vigencia, rubro y categoría). Retorna sólo `id`.
+  - **`private.tender_search`.** `create or replace` con la misma firma y la misma salida; ahora filtra con `tender_matches`, así que la búsqueda y las facetas no pueden divergir.
+  - **`public.search_facets`.** `SECURITY DEFINER` con `search_path = ''`, los mismos 19 parámetros que `search_tenders` y salida `jsonb` con `total`, `closing_days` (14 días desde hoy en `America/Santiago`), `closing_later`, `regions`, `rubrics` y `tender_types`. Cada faceta se cuenta sin su propio filtro; la de región además ignora la comuna.
+  - **Permisos.** Ninguna de las tres funciones queda para `public`; `anon` y `authenticated` sólo pueden ejecutar `search_facets`.
+- **Verificación real (21-dic-2026):** `search_facets()` devolvió `total` 561, igual al `total_count` de `search_tenders` para los mismos filtros, con 16 regiones. Tarda ~150 ms con red incluida, ~280 ms con texto.
+- **Recuperación:** quitar `search_facets` y volver a aplicar la definición de `tender_search` de 0005; `tender_matches` puede quedar sin uso.
+
+### 202612220007 · Compra Ágil junto a las licitaciones
+
+- **Para qué:** la portada separa licitaciones, compras ágiles y ambas. Las compras ágiles vienen de la API v2 (`api2.mercadopublico.cl/v2/compra-agil`) y se guardan en `public.tenders`, para que la búsqueda, las facetas, la agenda, la ficha, Seguidas y la exportación sirvan para los dos mecanismos sin duplicar código.
+- **Hace:**
+  - **`tenders.mechanism`.** Columna generada desde el código oficial: `-COTaa` al final es `compra_agil`, cualquier otro es `licitacion`. La guía de la API v2 (v3.0, mayo 2026) define ese formato y ningún código de licitación lo usa. Lleva el índice `(mechanism, published_at desc)`. El disparador de `updated_at` la excluye, igual que `search_document`.
+  - **Enlace oficial.** El check de `official_url` acepta además `https://buscador.mercadopublico.cl/ficha?code=…`, sólo para códigos `-COTaa`.
+  - **`public.source_cursors`.** Cursor incremental por fuente (`synced_until`, `last_success_at`, `last_snapshot_at`, `last_error`). Tiene RLS y ningún permiso para `anon` ni `authenticated`; sólo `service_role` lee y escribe.
+  - **`sync_runs.source`.** Vale `'licitaciones'` (valor por defecto) o `'compra_agil'`. `get_sync_status()` se recrea para mirar sólo las licitaciones: una sincronización de Compra Ágil exitosa no oculta que la de licitaciones está atrasada.
+  - **`p_mechanism`.** Lo reciben `search_tenders`, `export_tenders`, `search_facets` y `get_tender_metrics`. Acepta `'licitacion'` (valor por defecto), `'compra_agil'` o `'todas'`; cualquier otro valor no filtra. Como cambia la firma, las cuatro funciones y las privadas `tender_matches` y `tender_search` se borran y se crean de nuevo. Siguen siendo `SECURITY DEFINER` con `search_path = ''` y con la misma salida.
+  - **`search_facets.mechanisms`.** Cuenta cada mecanismo sin su propio filtro, para mostrar los números del selector "Tipo de compra".
+  - **`mark_vanished_tenders`.** Sólo considera licitaciones: el listado `activas` de la v1 no trae compras ágiles, y sin este filtro las marcaría como desaparecidas.
+  - **`cleanup_compras_agiles(p_retention_days)`.** Borra compras ágiles publicadas hace más de N días; las que no tienen fecha de publicación se miden por `created_at`. Acepta de 8 a 365 días y nunca toca licitaciones. El valor por defecto en SQL es 14; el workflow pasa `CA_RETENTION_DAYS=10`. Sólo la ejecuta `service_role`.
+- **Compatibilidad con el frontend desplegado:** se verificó el 22-dic-2026 con la clave publicable. Las llamadas sin `p_mechanism` (búsqueda, facetas, exportación, métricas y estado de sincronización) responden igual que antes y devuelven sólo licitaciones. `anon` recibe 401 en `cleanup_compras_agiles` y en `source_cursors`.
+- **Orden de despliegue:** el ETL v1 desplegado antes de este cambio no filtra por mecanismo. Si encuentra compras ágiles en la tabla, gasta su presupuesto pidiéndolas a la v1. Por eso no se cargan compras ágiles en producción hasta que `scripts/sync-tenders.ts` con `.eq("mechanism", "licitacion")` esté en `main`. Ver [DEPLOYMENT_CHECKLIST.md](DEPLOYMENT_CHECKLIST.md).
+- **Recuperación:**
+  1. Borrar las compras ágiles con `cleanup_compras_agiles(8)` o con `delete … where mechanism = 'compra_agil'`.
+  2. Recrear las funciones con la firma de 0006; `tender_search` y `search_facets` están en 202612210006, `search_tenders` y `export_tenders` en 202612210003, y `get_tender_metrics` en 202612210001.
+  3. La columna, el cursor y `sync_runs.source` pueden quedar sin uso.
 
 ## Verificaciones útiles después de migrar
 

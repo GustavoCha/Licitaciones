@@ -1,4 +1,5 @@
 import { tenderTypeShort } from "@/lib/glossary";
+import { MECHANISM_PARAM, mechanismOf } from "@/lib/mechanism";
 import { formatDateRange, formatDateTime, publicDateWindow } from "@/lib/time";
 import type { FilterOption, FilterOptions, TenderFilters, VigenciaValue } from "@/lib/types";
 
@@ -23,10 +24,10 @@ export type FilterParam =
   | "vigencia"
   | "conMonto"
   | "desde"
+  | "mecanismo"
   | "orden"
   | "pagina"
-  | "porPagina"
-  | "vista";
+  | "porPagina";
 
 export type ParamChanges = Partial<Record<FilterParam, string | number | null>>;
 
@@ -44,11 +45,7 @@ export const VIGENCIA_LABELS: Record<VigenciaValue, string> = {
 };
 
 /** Serializa sólo lo que difiere de los valores por defecto, en un orden estable. */
-export function filtersToParams(
-  filters: TenderFilters,
-  extras: { view?: string } = {},
-  now = new Date(),
-): URLSearchParams {
+export function filtersToParams(filters: TenderFilters, now = new Date()): URLSearchParams {
   const window = publicDateWindow(now);
   const params = new URLSearchParams();
   const set = (key: FilterParam, value: string | number | boolean | undefined | null) => {
@@ -74,10 +71,10 @@ export function filtersToParams(
   set("vigencia", filters.vigencia);
   set("conMonto", filters.withAmount);
   set("desde", filters.seenAfter);
+  set("mecanismo", MECHANISM_PARAM[mechanismOf(filters)]);
   if (filters.sort !== defaultSort(filters)) set("orden", filters.sort);
   if (filters.page > 1) set("pagina", filters.page);
   if (filters.pageSize !== DEFAULT_PAGE_SIZE) set("porPagina", filters.pageSize);
-  if (extras.view && extras.view !== "tarjetas") set("vista", extras.view);
   return params;
 }
 
@@ -85,13 +82,8 @@ export function filtersToParams(
  * URL de la portada con cambios aplicados; `null` elimina el parámetro. Cualquier cambio vuelve
  * a la página 1 salvo que `changes` incluya `pagina`.
  */
-export function hrefWith(
-  filters: TenderFilters,
-  changes: ParamChanges = {},
-  extras: { view?: string } = {},
-  now = new Date(),
-): string {
-  const params = filtersToParams(filters, extras, now);
+export function hrefWith(filters: TenderFilters, changes: ParamChanges = {}, now = new Date()): string {
+  const params = filtersToParams(filters, now);
   if (!("pagina" in changes)) params.delete("pagina");
   for (const [key, value] of Object.entries(changes)) {
     if (value === null || value === undefined || value === "") params.delete(key);
@@ -128,7 +120,8 @@ export function activeFilters(filters: TenderFilters, options: FilterOptions, no
   add("vigencia", "Vigencia", filters.vigencia ? VIGENCIA_LABELS[filters.vigencia] : undefined);
   add("conMonto", "Monto", filters.withAmount ? "Sólo con monto informado" : undefined);
   add("desde", "Novedades", filters.seenAfter ? `desde ${formatDateTime(filters.seenAfter)}` : undefined);
-  add("tipo", "Tipo", filters.tenderType ? `${filters.tenderType} · ${tenderTypeShort(filters.tenderType) ?? "otro"}` : undefined);
+  const typeHint = (tenderTypeShort(filters.tenderType ?? null) ?? "otro").replace(/^\p{Lu}/u, (letter) => letter.toLocaleLowerCase("es-CL"));
+  add("tipo", "Tipo", filters.tenderType ? `${filters.tenderType} (${typeHint})` : undefined);
   const currency = filters.currency ?? (filters.minAmount !== undefined || filters.maxAmount !== undefined ? "CLP" : undefined);
   if (filters.minAmount !== undefined || filters.maxAmount !== undefined) {
     const min = filters.minAmount !== undefined ? AMOUNT_FORMAT.format(filters.minAmount) : null;
@@ -157,4 +150,13 @@ export function activeFilters(filters: TenderFilters, options: FilterOptions, no
     chips.push({ key: "cierre", label: "Cierre", value, remove: { cierreDesde: null, cierreHasta: null } });
   }
   return chips;
+}
+
+/** Código de licitación desde el segmento de la URL: decodificado, sin espacios y acotado. */
+export function codeFromParam(value: string): string {
+  try {
+    return decodeURIComponent(value).trim().slice(0, 100);
+  } catch {
+    return value.trim().slice(0, 100);
+  }
 }

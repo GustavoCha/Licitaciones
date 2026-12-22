@@ -29,6 +29,17 @@ const schema = z.object({
   SYNC_STUB_RETENTION_DAYS: z.coerce.number().int().min(2).max(365).default(14),
   SYNC_STALE_AFTER_HOURS: z.coerce.number().min(0.5).max(72).default(2),
   DATA_RETENTION_DAYS: z.coerce.number().int().min(7).max(3650).default(30),
+  // Compra Ágil (API v2): presupuesto propio por ejecución, pausa entre solicitudes, retención
+  // (más corta por su volumen, ~2.300 al día), solape del cursor incremental y cada cuántas
+  // horas se toma una foto completa de las publicadas.
+  CA_REQUEST_BUDGET: z.coerce.number().int().min(10).max(9999).default(250),
+  CA_REQUEST_INTERVAL_MS: z.coerce.number().int().min(250).max(10_000).default(3000),
+  CA_RETENTION_DAYS: z.coerce.number().int().min(8).max(365).default(10),
+  CA_OVERLAP_MINUTES: z.coerce.number().int().min(0).max(180).default(15),
+  CA_SNAPSHOT_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+  // Techo diario de solicitudes de ambas sincronizaciones juntas (día calendario de Chile): la
+  // guía v2 fija una cuota diaria por ticket y no aclara si se comparte con la API v1.
+  SYNC_DAILY_REQUEST_CAP: z.coerce.number().int().min(100).max(20_000).default(9000),
   // Secreto compartido entre el ETL y /api/revalidate. Opcional: sin él no se revalida.
   REVALIDATE_SECRET: z.string().min(32).optional().or(z.literal("")),
 });

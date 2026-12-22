@@ -1,3 +1,4 @@
+import { isCompraAgil } from "@/lib/mechanism";
 import type { ExportRow } from "@/lib/types";
 
 /** Máximo de filas exportables (G-6); el mismo tope se impone en `export_tenders`. */
@@ -71,7 +72,8 @@ export function toCsv(rows: ExportRow[]): string {
         row.externalCode,
         row.title,
         row.status,
-        row.tenderType,
+        // Compra Ágil no tiene tipo de licitación: la columna indica el mecanismo.
+        row.tenderType ?? (isCompraAgil(row.externalCode) ? "Compra Ágil" : null),
         row.organizationName,
         row.region,
         row.commune,

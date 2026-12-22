@@ -25,17 +25,17 @@ export function tenderTypeLabel(code: string | null): string | null {
 
 /** Versión breve para listados y filtros (F-12). */
 export const TENDER_TYPES_SHORT: Record<string, string> = {
-  L1: "Pública · menos de 100 UTM",
-  LE: "Pública · 100 a 1.000 UTM",
-  LP: "Pública · 1.000 a 2.000 UTM",
-  LQ: "Pública · 2.000 a 5.000 UTM",
-  LR: "Pública · 5.000 UTM o más",
-  LS: "Pública · servicios personales especializados",
-  E2: "Privada · menos de 100 UTM",
-  CO: "Privada · 100 a 1.000 UTM",
-  B2: "Privada · 1.000 a 2.000 UTM",
-  H2: "Privada · 2.000 a 5.000 UTM",
-  I2: "Privada · más de 5.000 UTM",
+  L1: "Pública, menos de 100 UTM",
+  LE: "Pública, 100 a 1.000 UTM",
+  LP: "Pública, 1.000 a 2.000 UTM",
+  LQ: "Pública, 2.000 a 5.000 UTM",
+  LR: "Pública, 5.000 UTM o más",
+  LS: "Pública, servicios personales especializados",
+  E2: "Privada, menos de 100 UTM",
+  CO: "Privada, 100 a 1.000 UTM",
+  B2: "Privada, 1.000 a 2.000 UTM",
+  H2: "Privada, 2.000 a 5.000 UTM",
+  I2: "Privada, más de 5.000 UTM",
 };
 
 export function tenderTypeShort(code: string | null): string | null {
@@ -115,6 +115,30 @@ export function regionOrder(name: string): number {
   return REGION_ORDER.find(([, pattern]) => pattern.test(name))?.[0] ?? 99;
 }
 
+const REGION_SHORT: Record<number, string> = {
+  1: "Arica y Parinacota",
+  2: "Tarapacá",
+  3: "Antofagasta",
+  4: "Atacama",
+  5: "Coquimbo",
+  6: "Valparaíso",
+  7: "Metropolitana",
+  8: "O’Higgins",
+  9: "Maule",
+  10: "Ñuble",
+  11: "Biobío",
+  12: "La Araucanía",
+  13: "Los Ríos",
+  14: "Los Lagos",
+  15: "Aysén",
+  16: "Magallanes",
+};
+
+/** Nombre corto para listas angostas ("Región del Libertador General Bernardo O'Higgins" → "O’Higgins"). */
+export function regionShortName(name: string): string {
+  return REGION_SHORT[regionOrder(name)] ?? name.replace(/^Regi[oó]n (de la |de los |del |de )?/i, "");
+}
+
 export function sortRegions<T extends { label: string }>(regions: T[]): T[] {
   return [...regions].sort(
     (a, b) => regionOrder(a.label) - regionOrder(b.label) || a.label.localeCompare(b.label, "es-CL"),
@@ -144,7 +168,9 @@ export const KEY_DATE_LABELS: Record<string, string> = {
   answersPublished: "Publicación de respuestas",
   siteVisit: "Visita a terreno",
   documentsDelivery: "Entrega de antecedentes",
+  firstCallClosing: "Cierre del primer llamado",
   closing: "Cierre de ofertas",
+  secondCallClosing: "Cierre del segundo llamado, si se abre",
   technicalOpening: "Apertura técnica",
   economicOpening: "Apertura económica",
   estimatedAward: "Adjudicación estimada",

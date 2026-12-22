@@ -1,11 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { MECHANISM_COPY, mechanismOf } from "@/lib/mechanism";
 import type {
   DashboardMetrics,
   ExportRow,
   FilterOption,
   FilterOptions,
+  MechanismValue,
   RecentEvent,
+  SearchFacets,
   SimilarTender,
   SuggestionKind,
   SyncStatus,
@@ -150,7 +153,7 @@ function fail(context: string, message: string): never {
   throw new DataAccessError(context, message);
 }
 
-/** Parámetros comunes de búsqueda y exportación (mismos filtros, misma semántica SQL). */
+/** Parámetros comunes de búsqueda, exportación y facetas (mismos filtros, misma semántica SQL). */
 function filterArgs(filters: TenderFilters) {
   return {
     p_q: filters.q ?? null,
@@ -172,13 +175,14 @@ function filterArgs(filters: TenderFilters) {
     p_vigencia: filters.vigencia ?? null,
     p_with_amount: filters.withAmount ?? null,
     p_seen_after: filters.seenAfter ?? null,
-    p_sort: filters.sort,
+    p_mechanism: mechanismOf(filters),
   };
 }
 
 export async function searchLive(client: SupabaseClient, filters: TenderFilters): Promise<TenderSearchResult> {
   const { data, error } = await client.rpc("search_tenders", {
     ...filterArgs(filters),
+    p_sort: filters.sort,
     p_page: filters.page,
     p_page_size: filters.pageSize,
   });
@@ -192,8 +196,36 @@ export async function searchLive(client: SupabaseClient, filters: TenderFilters)
   };
 }
 
+function facetList(value: unknown, label?: (row: JsonRecord) => string): SearchFacets["regions"] {
+  return asArray(value)
+    .map((row) => ({
+      value: String(row.value ?? ""),
+      label: label ? label(row) : String(row.label ?? row.value ?? ""),
+      count: asNumber(row.count) ?? 0,
+    }))
+    .filter((row) => row.value && row.count > 0);
+}
+
+/** Facetas y agenda de cierres (mismos filtros que la búsqueda; sin orden ni página). */
+export async function facetsLive(client: SupabaseClient, filters: TenderFilters): Promise<SearchFacets> {
+  const { data, error } = await client.rpc("search_facets", filterArgs(filters));
+  if (error) fail("search_facets", error.message);
+  const value = asObject(data) ?? {};
+  return {
+    total: asNumber(value.total) ?? 0,
+    closingDays: asArray(value.closing_days).map((row) => ({ date: String(row.date ?? ""), count: asNumber(row.count) ?? 0 })),
+    closingLater: asNumber(value.closing_later) ?? 0,
+    regions: facetList(value.regions),
+    rubrics: facetList(value.rubrics),
+    tenderTypes: facetList(value.tender_types),
+    mechanisms: facetList(value.mechanisms, (row) =>
+      row.value === "compra_agil" ? MECHANISM_COPY.compra_agil.tab : MECHANISM_COPY.licitacion.tab,
+    ),
+  };
+}
+
 export async function exportLive(client: SupabaseClient, filters: TenderFilters): Promise<{ rows: ExportRow[]; total: number }> {
-  const { data, error } = await client.rpc("export_tenders", filterArgs(filters));
+  const { data, error } = await client.rpc("export_tenders", { ...filterArgs(filters), p_sort: filters.sort });
   if (error) fail("export_tenders", error.message);
   const rows = (data ?? []) as JsonRecord[];
   return {
@@ -268,8 +300,8 @@ export async function sitemapLive(client: SupabaseClient): Promise<Array<{ code:
   }));
 }
 
-export async function metricsLive(client: SupabaseClient): Promise<DashboardMetrics> {
-  const { data, error } = await client.rpc("get_tender_metrics");
+export async function metricsLive(client: SupabaseClient, mechanism: MechanismValue = "licitacion"): Promise<DashboardMetrics> {
+  const { data, error } = await client.rpc("get_tender_metrics", { p_mechanism: mechanism });
   if (error) fail("get_tender_metrics", error.message);
   const row = ((data as JsonRecord[] | null)?.[0] ?? {}) as JsonRecord;
   return {

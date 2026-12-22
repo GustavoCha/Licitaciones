@@ -45,6 +45,49 @@ function eventsFor(tender: Tender): CalendarEvent[] {
   return events.filter((event) => !Number.isNaN(new Date(event.at).getTime()));
 }
 
+function eventLines(tender: Tender, event: CalendarEvent, detailUrl: string, now: Date): string[] {
+  const start = new Date(event.at);
+  const description = [
+    tender.title,
+    tender.organizationName ? `Organismo: ${tender.organizationName}` : null,
+    `Ficha en LicitaFoco: ${detailUrl}`,
+    tender.officialUrl ? `Ficha oficial: ${tender.officialUrl}` : null,
+    ICS_DISCLAIMER,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const lines = [
+    "BEGIN:VEVENT",
+    `UID:${tender.externalCode.toLowerCase()}-${event.key}@licitafoco`,
+    `DTSTAMP:${icsDate(now)}`,
+    `DTSTART:${icsDate(start)}`,
+    `DTEND:${icsDate(new Date(start.getTime() + 30 * 60_000))}`,
+    `SUMMARY:${icsText(`${event.summary} · ${tender.externalCode}`)}`,
+    `DESCRIPTION:${icsText(description)}`,
+    `URL:${detailUrl}`,
+    "TRANSP:TRANSPARENT",
+  ];
+  for (const trigger of event.alarms) {
+    lines.push("BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(event.summary)}`, `TRIGGER:${trigger}`, "END:VALARM");
+  }
+  lines.push("END:VEVENT");
+  return lines;
+}
+
+function calendar(name: string | null, events: string[][]): string {
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//LicitaFoco//Licitaciones publicas//ES",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    ...(name ? [`X-WR-CALNAME:${icsText(name)}`] : []),
+    ...events.flat(),
+    "END:VCALENDAR",
+  ];
+  return `${lines.map(foldLine).join("\r\n")}\r\n`;
+}
+
 /**
  * Calendario de una licitación (L-1, G-5): cierre y, si se informan, fin de preguntas y visita a
  * terreno. Instantes en UTC para que cada cliente los muestre en su zona horaria.
@@ -52,40 +95,19 @@ function eventsFor(tender: Tender): CalendarEvent[] {
 export function tenderCalendar(tender: Tender, detailUrl: string, now = new Date()): string | null {
   const events = eventsFor(tender);
   if (!events.length) return null;
-  const lines = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//LicitaFoco//Licitaciones publicas//ES",
-    "CALSCALE:GREGORIAN",
-    "METHOD:PUBLISH",
-  ];
-  for (const event of events) {
-    const start = new Date(event.at);
-    const description = [
-      tender.title,
-      tender.organizationName ? `Organismo: ${tender.organizationName}` : null,
-      `Ficha en LicitaFoco: ${detailUrl}`,
-      tender.officialUrl ? `Ficha oficial: ${tender.officialUrl}` : null,
-      ICS_DISCLAIMER,
-    ]
-      .filter(Boolean)
-      .join("\n");
-    lines.push(
-      "BEGIN:VEVENT",
-      `UID:${tender.externalCode.toLowerCase()}-${event.key}@licitafoco`,
-      `DTSTAMP:${icsDate(now)}`,
-      `DTSTART:${icsDate(start)}`,
-      `DTEND:${icsDate(new Date(start.getTime() + 30 * 60_000))}`,
-      `SUMMARY:${icsText(`${event.summary} · ${tender.externalCode}`)}`,
-      `DESCRIPTION:${icsText(description)}`,
-      `URL:${detailUrl}`,
-      "TRANSP:TRANSPARENT",
-    );
-    for (const trigger of event.alarms) {
-      lines.push("BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${icsText(event.summary)}`, `TRIGGER:${trigger}`, "END:VALARM");
-    }
-    lines.push("END:VEVENT");
-  }
-  lines.push("END:VCALENDAR");
-  return `${lines.map(foldLine).join("\r\n")}\r\n`;
+  return calendar(null, events.map((event) => eventLines(tender, event, detailUrl, now)));
+}
+
+/**
+ * Calendario de las licitaciones seguidas: sólo los hitos que todavía no ocurren, para importarlos
+ * de una vez. `detailUrl` arma el enlace de cada ficha.
+ */
+export function followedCalendar(tenders: Tender[], detailUrl: (code: string) => string, now = new Date()): string | null {
+  const events = tenders.flatMap((tender) =>
+    eventsFor(tender)
+      .filter((event) => new Date(event.at) > now)
+      .map((event) => eventLines(tender, event, detailUrl(tender.externalCode), now)),
+  );
+  if (!events.length) return null;
+  return calendar("Licitaciones seguidas en LicitaFoco", events);
 }

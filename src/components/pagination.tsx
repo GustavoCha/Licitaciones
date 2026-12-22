@@ -25,22 +25,20 @@ export function pageWindow(page: number, pages: number): Array<number | null> {
 export function Pagination({
   filters,
   total,
-  view,
 }: {
   filters: TenderFilters;
   total: number;
-  view?: string;
 }) {
   const { page, pageSize } = filters;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const end = Math.min(page * pageSize, total);
-  const link = (target: number) => hrefWith(filters, { pagina: target }, { view }) as Route;
+  const link = (target: number) => hrefWith(filters, { pagina: target }) as Route;
   const pill = cn(buttonVariants({ variant: "outline", size: "sm" }), "min-w-11 px-3");
 
   return (
     <nav className="mt-5 flex flex-wrap items-center justify-between gap-3" aria-label="Paginación de resultados">
-      <p className="num text-sm text-slate-600">
+      <p className="num text-sm text-ink-2">
         {total === 0 ? "Sin resultados" : `Mostrando ${COUNT.format(start)}–${COUNT.format(end)} de ${COUNT.format(total)}`}
       </p>
       {pages > 1 && (
@@ -55,14 +53,14 @@ export function Pagination({
           )}
           {pageWindow(page, pages).map((value, index) =>
             value === null ? (
-              <li key={`gap-${index}`} className="px-1 text-sm text-slate-500" aria-hidden="true">
+              <li key={`gap-${index}`} className="px-1 text-sm text-ink-3" aria-hidden="true">
                 …
               </li>
             ) : (
               <li key={value}>
                 <Link
                   href={link(value)}
-                  className={cn(pill, value === page && "border-slate-950 bg-slate-950 text-white hover:bg-slate-800")}
+                  className={cn(pill, value === page && "border-ink bg-ink text-white hover:border-ink")}
                   aria-current={value === page ? "page" : undefined}
                   aria-label={`Página ${value}`}
                 >

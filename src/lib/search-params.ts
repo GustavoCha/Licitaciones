@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { publicDateWindow } from "@/lib/time";
 import { PAGE_SIZE_VALUES, SORT_VALUES, VIGENCIA_VALUES, type TenderFilters } from "@/lib/types";
+import { isCompraAgil, mechanismFromParam } from "@/lib/mechanism";
 import { DEFAULT_PAGE_SIZE, defaultSort } from "@/lib/url";
 import { takeFirst } from "@/lib/utils";
 
@@ -59,6 +60,15 @@ function cleanSeenAfter(value: string | undefined, windowFrom: string, now: Date
   return date.toISOString();
 }
 
+/**
+ * Sin `mecanismo` explícito se muestran licitaciones; pero si se busca un código de Compra Ágil
+ * ("…-COT26") se abre directamente esa pestaña, para que el código no "desaparezca".
+ */
+function mechanism(param: string | undefined, codeOrQuery: string | undefined): TenderFilters["mechanism"] {
+  if (param) return mechanismFromParam(param);
+  return codeOrQuery && isCompraAgil(codeOrQuery) ? "compra_agil" : "licitacion";
+}
+
 export function parseTenderFilters(raw: RawSearchParams, now = new Date()): TenderFilters {
   const window = publicDateWindow(now);
   const requestedFrom = cleanDate(takeFirst(raw.publicacionDesde));
@@ -110,6 +120,7 @@ export function parseTenderFilters(raw: RawSearchParams, now = new Date()): Tend
     vigencia,
     withAmount: takeFirst(raw.conMonto) === "1" ? true : undefined,
     seenAfter: cleanSeenAfter(takeFirst(raw.desde), window.from, now),
+    mechanism: mechanism(takeFirst(raw.mecanismo), takeFirst(raw.codigo) ?? q),
     sort,
     page: pageValue.success ? pageValue.data : 1,
     pageSize,
@@ -117,6 +128,4 @@ export function parseTenderFilters(raw: RawSearchParams, now = new Date()): Tend
 }
 
 /** Vista del listado (UX-6). No es un filtro de datos: sólo cambia la presentación. */
-export function parseView(raw: RawSearchParams): "tarjetas" | "tabla" {
-  return takeFirst(raw.vista) === "tabla" ? "tabla" : "tarjetas";
-}
+

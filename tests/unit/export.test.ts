@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { csvCell, EXPORT_MAX_ROWS, toCsv } from "@/lib/export/csv";
 import { tendersFeed, xmlEscape } from "@/lib/export/feed";
-import { foldLine, ICS_DISCLAIMER, icsText, tenderCalendar } from "@/lib/export/ics";
+import { followedCalendar, foldLine, ICS_DISCLAIMER, icsText, tenderCalendar } from "@/lib/export/ics";
 import type { ExportRow, Tender } from "@/lib/types";
 
 const row = (overrides: Partial<ExportRow> = {}): ExportRow => ({
@@ -111,6 +111,20 @@ describe("calendar (L-1, G-5)", () => {
 
   it("returns nothing when there are no dates to schedule", () => {
     expect(tenderCalendar({ ...tender, closingAt: null, keyDates: {} }, "https://x")).toBeNull();
+  });
+
+  it("joins followed tenders in one named calendar with only upcoming dates", () => {
+    const other = { ...tender, externalCode: "777-1-LP26", closingAt: "2026-12-28T15:00:00.000Z", keyDates: {} };
+    const now = new Date("2026-12-24T12:00:00Z");
+    const ics = followedCalendar([tender, other], (code) => `https://licitafoco.cl/licitaciones/${code}`, now)!;
+    const unfolded = ics.replace(/\r\n /g, "");
+    expect(unfolded).toContain("X-WR-CALNAME:Licitaciones seguidas en LicitaFoco");
+    expect(unfolded.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+    // El fin de preguntas (23-dic) ya pasó: no se agenda.
+    expect(unfolded).not.toContain("DTSTART:20261223T210000Z");
+    expect(unfolded).toContain("UID:777-1-lp26-cierre@licitafoco");
+    expect(unfolded).toContain("URL:https://licitafoco.cl/licitaciones/777-1-LP26");
+    expect(followedCalendar([tender], () => "https://x", new Date("2027-01-10T00:00:00Z"))).toBeNull();
   });
 });
 

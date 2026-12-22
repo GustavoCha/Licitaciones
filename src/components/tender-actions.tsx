@@ -15,7 +15,7 @@ import {
 import { cn } from "@/lib/utils";
 
 const ACTION =
-  "inline-flex min-h-11 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 lg:min-h-8";
+  "inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-ink-2 hover:bg-paper hover:text-ink lg:min-h-8";
 
 function useFlash(): [string | null, (message: string) => void] {
   const [message, setMessage] = useState<string | null>(null);
@@ -49,10 +49,10 @@ export function FollowButton({ code, className, compact = false }: { code: strin
           if (!toggleFollowed(code)) flash(`Puedes seguir hasta ${FOLLOW_LIMIT} licitaciones.`);
           else flash(followed ? "Dejaste de seguir esta licitación." : "Agregada a tus licitaciones seguidas.");
         }}
-        className={cn(ACTION, followed && "text-teal-800", className)}
+        className={cn(ACTION, followed && "text-stamp hover:text-stamp-strong", className)}
         title={compact ? (followed ? "Siguiendo" : "Seguir") : undefined}
       >
-        <Star className={cn("size-4", followed && "fill-teal-700 text-teal-700")} aria-hidden="true" />
+        <Star className={cn("size-4", followed && "fill-stamp text-stamp")} aria-hidden="true" />
         <span className={compact ? "sr-only" : undefined}>{followed ? "Siguiendo" : "Seguir"}</span>
       </button>
       <span role="status" className="sr-only">
@@ -78,11 +78,14 @@ export function TenderRowActions({ code, title, path }: { code: string; title: s
     flash((await copyText(url)) ? "Enlace copiado." : "No se pudo copiar el enlace.");
   };
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <div className="flex flex-wrap items-center justify-end gap-0.5">
+      <span role="status" className="text-xs text-ink-2 empty:hidden">
+        {message}
+      </span>
       <FollowButton code={code} />
-      <button type="button" onClick={() => toggleDiscarded(code)} className={ACTION}>
+      <button type="button" onClick={() => toggleDiscarded(code)} className={ACTION} title="Descartar">
         <EyeOff className="size-4" aria-hidden="true" />
-        Descartar
+        <span className="sr-only">Descartar</span>
       </button>
       <button
         type="button"
@@ -97,9 +100,6 @@ export function TenderRowActions({ code, title, path }: { code: string; title: s
         <Share2 className="size-4" aria-hidden="true" />
         <span className="sr-only">Compartir</span>
       </button>
-      <span role="status" className="text-xs text-slate-600">
-        {message}
-      </span>
     </div>
   );
 }
@@ -109,14 +109,14 @@ export function DiscardableCard({ code, title, children }: { code: string; title
   const discarded = useDiscarded().includes(code);
   if (!discarded) return <>{children}</>;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm text-slate-600 sm:px-5" data-discarded="true">
+    <div className="flex flex-wrap items-center justify-between gap-2 bg-paper/60 px-4 py-2 text-sm text-ink-2 sm:px-5" data-discarded="true">
       <p className="min-w-0 truncate">
-        Descartaste <span className="font-medium text-slate-800">{title}</span>
+        Descartaste <span className="font-medium text-ink">{title}</span>
       </p>
       <button
         type="button"
         onClick={() => toggleDiscarded(code)}
-        className="inline-flex min-h-11 items-center rounded px-2 font-semibold text-teal-800 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 lg:min-h-8"
+        className="inline-flex min-h-11 items-center rounded px-2 font-semibold text-stamp underline-offset-4 hover:underline lg:min-h-8"
       >
         Deshacer
       </button>
@@ -128,5 +128,5 @@ export function DiscardableCard({ code, title, children }: { code: string; title
 export function NewSinceVisitBadge({ firstSeenAt }: { firstSeenAt: string | null | undefined }) {
   const previous = usePreviousVisit();
   if (!previous || !firstSeenAt || firstSeenAt <= previous) return null;
-  return <Badge className="bg-teal-50 text-teal-900 ring-1 ring-inset ring-teal-200">Nueva desde tu última visita</Badge>;
+  return <Badge className="bg-stamp-tint text-stamp-strong">Nueva desde tu última visita</Badge>;
 }

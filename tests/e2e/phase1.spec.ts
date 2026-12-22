@@ -14,17 +14,15 @@ test("UX-3: un atajo se activa y desactiva sin perder otros filtros", async ({ p
   await expect(page).toHaveURL(/rubro=tecnologia-informatica/);
 });
 
-test("L-1: la vista tabla y el tamaño de página conservan los filtros", async ({ page }) => {
-  await page.goto("/?rubro=tecnologia-informatica&orden=closing");
-  await page.getByRole("group", { name: "Vista de resultados" }).getByRole("link", { name: "Tabla" }).click();
-  await expect(page).toHaveURL(/vista=tabla/);
+test("L-1: el tamaño de página conserva los filtros; enlaces antiguos con vista=tabla muestran la lista", async ({ page }) => {
+  await page.goto("/?rubro=tecnologia-informatica&orden=closing&vista=tabla");
+  await expect(results(page).getByRole("article").first()).toBeVisible();
+  await expect(page.getByRole("table")).toHaveCount(0);
+  await page.getByRole("group", { name: "Resultados por página" }).getByRole("link", { name: /^50/ }).click();
+  await expect(page).toHaveURL(/porPagina=50/);
   await expect(page).toHaveURL(/rubro=tecnologia-informatica/);
   await expect(page).toHaveURL(/orden=closing/);
-  await expect(page.getByRole("columnheader", { name: "Licitación" })).toBeVisible();
-  await page.getByRole("group", { name: "Resultados por página" }).getByRole("link", { name: "50" }).click();
-  await expect(page).toHaveURL(/porPagina=50/);
-  await expect(page).toHaveURL(/vista=tabla/);
-  await expect(page).toHaveURL(/rubro=tecnologia-informatica/);
+  await expect(page).not.toHaveURL(/vista=/);
 });
 
 test("Q-2/Q-3: la búsqueda ordena por relevancia, marca el extracto y explica la coincidencia", async ({ page }) => {
@@ -119,6 +117,8 @@ test("B-4/L-3: un plazo extendido se ve en el listado y en la ficha", async ({ p
   await page.goto("/?q=caminos");
   await expect(results(page).getByText("Plazo extendido")).toBeVisible();
   await results(page).getByRole("link", { name: /caminos rurales/i }).click();
+  await expect(page.getByRole("dialog").getByText("Plazo extendido")).toBeVisible();
+  await page.getByRole("dialog").getByRole("link", { name: "Ver ficha completa" }).click();
   await expect(page.getByRole("heading", { name: "Cambios detectados" })).toBeVisible();
   await expect(page.locator("#cambios-heading + ul")).toContainText("Plazo extendido");
 });
@@ -126,6 +126,7 @@ test("B-4/L-3: un plazo extendido se ve en el listado y en la ficha", async ({ p
 test("UX-4: el organismo sugiere opciones bajo demanda", async ({ page, isMobile }) => {
   await page.goto("/");
   if (isMobile) await page.getByRole("button", { name: /^Filtros/ }).click();
+  await page.locator("summary").filter({ hasText: "Más filtros" }).click();
   await page.getByLabel("Organismo público").fill("educ");
   await expect(page.locator("#f-organismo-sugerencias option")).toHaveCount(1);
   await expect(page.locator("#f-organismo-sugerencias option").first()).toHaveAttribute("value", "Servicio local de educación de ejemplo");
@@ -137,6 +138,11 @@ test("rutas públicas nuevas responden con validación", async ({ request }) => 
   expect((await request.get("/licitaciones/%3Cscript%3E/calendario.ics")).status()).toBe(400);
   // Sin REVALIDATE_SECRET la ruta no existe para efectos prácticos.
   expect((await request.post("/api/revalidate")).status()).toBe(404);
+  expect((await request.get("/api/seguidas/calendario")).status()).toBe(400);
+  const calendar = await request.get("/api/seguidas/calendario?codigos=DEMO-1042-18-LE26,DEMO-2231-44-LP26");
+  expect(calendar.status()).toBe(200);
+  expect(calendar.headers()["content-type"]).toContain("text/calendar");
+  expect(await calendar.text()).toContain("X-WR-CALNAME:Licitaciones seguidas en LicitaFoco");
   const followed = await request.get("/api/seguidas?codigos=DEMO-1042-18-LE26,<x>,DEMO-1042-18-LE26");
   const body = (await followed.json()) as { items: Array<{ externalCode: string }> };
   expect(body.items.map((item) => item.externalCode)).toEqual(["DEMO-1042-18-LE26"]);

@@ -14,9 +14,11 @@
 | --- | --- |
 | Next.js App Router | Server Components, validación de URL, SEO, exportaciones (CSV, Atom, iCalendar) y presentación |
 | Supabase PostgreSQL | Persistencia, RLS, búsqueda en español, métricas, sugerencias, detección de cambios y transacciones de ingesta |
-| `ChileCompraClient` | Autenticación por query string, timeout, cuota, rate gate, backoff y errores tipados |
-| `sync-tenders.ts` | Extract, transform, load, checkpoint, reanudación, retención y revalidación de la caché web |
-| GitHub Actions | CI (audit, lint, tipos, pruebas, build, E2E) y sincronización cada hora (minuto 17) |
+| `ChileCompraClient` | API v1 de licitaciones: autenticación por query string, timeout, cuota, rate gate, backoff y errores tipados |
+| `CompraAgilClient` | API v2 de Compra Ágil: ticket en el header, la misma cola serial y el mismo presupuesto, y la respuesta `{success, payload, errors}` tipada |
+| `sync-tenders.ts` | Licitaciones: extract, transform, load, checkpoint, reanudación, retención y revalidación de la caché web |
+| `sync-compra-agil.ts` | Compras ágiles: listado incremental por cursor, foto diaria de las publicadas, detalle de las abiertas y retención propia |
+| GitHub Actions | CI (audit, lint, tipos, pruebas, build, E2E) y sincronización cada hora (minuto 17): primero licitaciones, después compras ágiles |
 | Vercel | Hosting del frontend, Route Handlers y `/api/health` |
 
 ## Modelo de datos
@@ -29,7 +31,8 @@
 | `tender_categories` | Relación muchos-a-muchos derivada de los ítems. |
 | `rubrics`, `rubric_unspsc_rules`, `tender_rubrics` | Taxonomía amigable configurable por prefijos UNSPSC y clasificación materializada con el código que coincidió. |
 | `tender_events` | Cambios detectados (`closing_extended`, `closing_changed`, `status_changed`, `amount_changed`, `items_changed`, `awarded`, `revoked`), con valor anterior, valor nuevo y fuente. Un índice único impide duplicados. |
-| `sync_runs` | Auditoría, contadores, cuota, error resumido, checkpoint y métricas en `metadata`. |
+| `sync_runs` | Auditoría, contadores, cuota, error resumido, checkpoint y métricas en `metadata`. `source` distingue `licitaciones` de `compra_agil`. |
+| `source_cursors` | Cursor incremental de Compra Ágil: hasta dónde se leyó, último éxito y última foto completa. Sólo para `service_role`. |
 | `private.sync_lock` | Candado que impide dos sincronizaciones simultáneas. |
 | `private.tender_raw` | Copia cruda opcional del detalle, sin datos personales y con retención de 14 días. |
 
@@ -38,7 +41,8 @@
 - el control de enriquecimiento (`enrichment_status`, intentos, próximo intento, último error resumido);
 - los datos documentados del detalle: `key_dates`, `conditions` y `award`, este último sin personas;
 - `items_text` desnormalizado para la búsqueda;
-- `search_document`, una columna generada y ponderada.
+- `search_document`, una columna generada y ponderada;
+- `mechanism`, una columna generada desde el código oficial: `compra_agil` si termina en `-COTaa` y `licitacion` en otro caso.
 
 `updated_at` sólo avanza cuando cambia un campo de contenido.
 
@@ -97,6 +101,26 @@ El cliente serializa las solicitudes (`SYNC_CONCURRENCY=1`, separadas por `SYNC_
   - la cobertura por campo;
   - las solicitudes del run y del día.
 
+### Compra Ágil (API v2)
+
+`npm run sync:compra-agil` corre en el mismo workflow, después de las licitaciones, con su propio presupuesto (`CA_REQUEST_BUDGET`, 250) y el mismo candado. Antes de empezar suma las solicitudes del día de ambas fuentes y no pasa de `SYNC_DAILY_REQUEST_CAP` (9.000).
+
+1. **Plan** (`src/lib/sync/compra-agil-plan.ts`):
+   - **Incremental.** Pide las compras que cambiaron desde el cursor, con un solape de `CA_OVERLAP_MINUTES` (15).
+   - **Foto inicial.** Sin cursor, o con un cursor de más de 72 h, pide las compras en estado publicada de los últimos 30 días.
+   - **Foto diaria.** Cada `CA_SNAPSHOT_HOURS` (24) repite esa foto como respaldo. Sólo empieza si quedan al menos 100 solicitudes, para no dejar el cursor atrás.
+   - **Ventanas grandes.** Una ventana con más de 9.500 resultados se parte en dos, porque la API entrega hasta 10.000.
+2. **Listado.** 50 por página. Los códigos conocidos se actualizan con `apply_listing_snapshot`; los nuevos se crean con `ingest_tender` (fuente `listing`).
+3. **Detalle.** Se pide sólo para las abiertas que cierran en más de 30 minutos. Primero van las que no tienen detalle y luego las que cierran más tarde. Trae productos, dirección y plazo de entrega, llamado y ofertas recibidas. No se guardan los proveedores que cotizan.
+4. **Cursor.** Avanza sólo si las ventanas del incremental terminaron, y `last_snapshot_at` sólo si la foto terminó.
+5. **Retención.** `cleanup_compras_agiles(CA_RETENTION_DAYS)` (10 días), y luego la revalidación de la caché.
+
+La v2 entrega hora de Chile aunque termine en "Z". `parseCompraAgilDate` la lee como `America/Santiago` y `formatCompraAgilInstant` arma los parámetros con el mismo formato.
+
+Ante un 429 por ráfaga, el cliente espera de 60 a 120 s y reintenta una vez. Un 403 es un ticket inválido y detiene el run.
+
+El ETL de licitaciones filtra `mechanism = 'licitacion'` al elegir qué detallar, y `mark_vanished_tenders` ignora las compras ágiles: el listado `activas` de la v1 no las trae.
+
 ## Consultas públicas
 
 Todas las RPC públicas son `SECURITY DEFINER`, usan `search_path = ''` y nombres calificados, imponen la ventana pública dentro de la función y no usan SQL dinámico.
@@ -104,13 +128,16 @@ Todas las RPC públicas son `SECURITY DEFINER`, usan `search_path = ''` y nombre
 | RPC | Uso |
 | --- | --- |
 | `search_tenders` | Búsqueda, filtros, orden y paginación (máximo 50). Delega en `private.tender_search`. |
+| `search_facets` | Con los mismos filtros: conteo por región, área, tipo y día de cierre (14 días más "después"). Cada faceta se cuenta sin su propio filtro. |
 | `export_tenders` | Los mismos filtros, máximo 1.000 filas. Alimenta el CSV y el feed. |
 | `get_tender_detail` | Ficha con fechas clave, condiciones, adjudicación, categorías, rubros y eventos. |
 | `get_tenders_by_codes` | Seguidas, máximo 100 códigos. |
 | `get_similar_tenders` | Abiertas que comparten categoría UNSPSC o área. |
 | `get_filter_suggestions` | Organismo, comuna o categoría, bajo demanda y con tope. Nunca entrega el catálogo completo. |
 | `get_filter_options` | Sólo catálogos pequeños: áreas, regiones, estados, monedas y tipos. |
-| `get_tender_metrics`, `get_sync_status`, `get_sitemap_entries` | Métricas, estado (sólo fechas y estado, nunca errores) y sitemap. |
+| `get_tender_metrics`, `get_sync_status`, `get_sitemap_entries` | Métricas, estado (sólo fechas y estado, nunca errores, y sólo de las licitaciones) y sitemap. |
+
+`search_tenders`, `search_facets`, `export_tenders` y `get_tender_metrics` reciben `p_mechanism`. Acepta `licitacion` (valor por defecto), `compra_agil` o `todas`. `search_facets` agrega `mechanisms`, el conteo de cada mecanismo sin su propio filtro, que alimenta el selector "Tipo de compra" de la portada.
 
 ### Búsqueda
 
@@ -127,6 +154,7 @@ Todas las RPC públicas son `SECURITY DEFINER`, usan `search_path = ''` y nombre
 - **Consulta.** Usa `websearch_to_tsquery`, que admite frases entre comillas, `-exclusión` y `or`.
 - **Respuesta.** Con `q`, el orden por defecto es la relevancia (`ts_rank_cd`). Cada fila trae un extracto con `ts_headline` del campo que coincidió y la lista `matched_fields`.
 - **Montos.** Se comparan sólo dentro de una moneda, CLP si no se elige otra.
+- **Un solo filtro.** `private.tender_matches` contiene todos los predicados. `tender_search` y `search_facets` filtran con ella, así que la lista, la agenda y las facetas siempre cuentan lo mismo (lo vigila `tests/db/facets.test.ts`).
 
 ## Seguridad y RLS
 
@@ -143,6 +171,7 @@ Las consultas server-side usan `unstable_cache` con claves y tiempos separados. 
 | Consulta | Duración |
 | --- | --- |
 | Búsqueda | 300 s |
+| Facetas y agenda | 300 s |
 | Métricas | 300 s |
 | Ficha | 300 s |
 | Seguidas | 300 s |
@@ -156,8 +185,17 @@ La clave de la búsqueda es el filtro ya validado y normalizado, así que las va
 
 ## Estado en el navegador
 
-Seguidas (máximo 100), descartadas (máximo 500), búsquedas recientes (máximo 5) y la fecha de la última visita se guardan en `localStorage` (`src/lib/browser-store.ts`, con `useSyncExternalStore`). No hay cuentas ni cookies de seguimiento. Los datos de las seguidas se piden a `/api/seguidas`, que valida y deduplica los códigos.
+Seguidas (máximo 100), descartadas (máximo 500), búsquedas recientes (máximo 5), la fecha de la última visita, la etapa de cada seguida (por revisar, preparando oferta, oferta enviada) y una nota de hasta 280 caracteres se guardan en `localStorage` (`src/lib/browser-store.ts`, con `useSyncExternalStore`). Dejar de seguir borra la etapa y la nota. No hay cuentas ni cookies de seguimiento; la única cookie es `lf-agenda` (`src/lib/preferences.ts`), una preferencia de interfaz que guarda si la agenda está oculta para que el servidor la respete desde el primer render. Los datos de las seguidas se piden a `/api/seguidas`, que valida y deduplica los códigos; `/api/seguidas/calendario` arma un `.ics` con los plazos futuros de hasta 100 seguidas.
 
-## Decisiones UX de la skill de diseño
+## Vista rápida
 
-Se aplicó la dirección **Framed sheet**, seed `2064781559`: marco verde grisáceo, hoja blanca con borde fino y sin sombra, densidad media y color concentrado en datos y acción. La “cara” elegida es el marco derivado del verde petróleo de la marca; el elemento propio es el logotipo radar/brújula y la ventana móvil de siete días. La pregunta principal de la portada es “¿qué licitación reciente encaja con mi negocio?”.
+Desde un listado, el título abre la ficha en un `<dialog>` lateral sin perder la búsqueda. Usa una ruta paralela `@modal` con la ruta interceptada `(.)licitaciones/[codigo]`: la URL cambia a la ficha, Esc o "Atrás" cierra el panel, y una recarga o un enlace compartido abre la página completa. `@modal/default.tsx` devuelve `null` para el resto de las rutas.
+
+## Dirección visual
+
+Sigue siendo **Framed sheet** (superficies planas, borde fino, sin gradientes ni sombras), rediseñada el 21-dic-2026:
+
+- **Paleta** (`src/app/globals.css`, `@theme`): tinta azul `#16233F` con dos grises (`#46546F`, `#66738B`), papel `#F2F4F7`, líneas `#D6DCE5`, y violeta timbre `#5A2A82` sólo para acciones y selección. El estado tiene tres colores propios: vence (`#B42318`), pronto (`#8F4E07`) y abierta (`#1D6F47`). Todos superan 4,5:1 sobre blanco.
+- **Tipografía**: Archivo autoalojada con eje de ancho; los titulares y los días van condensados y en extra negrita, el resto en ancho normal con cifras tabulares.
+- **Elemento propio**: la agenda de cierres, una tira de 14 días con barras que filtran por fecha. El plazo es lo que decide si vale la pena postular, así que manda en la portada y en cada fila (bloque de fecha con borde de urgencia). La agenda se puede ocultar.
+- **Pregunta de la portada**: “¿qué cierra pronto y encaja con mi negocio?”.

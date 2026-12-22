@@ -1,12 +1,13 @@
 import { Download, Link2, Rss } from "lucide-react";
 
+import { Dropdown } from "@/components/dropdown";
 import { CopyLinkButton, LastVisitLink, RecentSearches } from "@/components/search-tools-client";
 import { EXPORT_MAX_ROWS } from "@/lib/export/csv";
 import type { TenderFilters } from "@/lib/types";
 import { filtersToParams } from "@/lib/url";
 
 const ITEM =
-  "flex min-h-11 w-full items-center gap-2 rounded px-3 text-left text-sm text-slate-800 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600";
+  "flex min-h-11 w-full items-center gap-2.5 rounded px-3 py-1.5 text-left text-sm text-ink hover:bg-paper";
 
 /** Guardar y compartir la búsqueda (G-4, G-6): enlace, CSV y feed, sin cuentas. */
 export function SearchTools({ filters, total }: { filters: TenderFilters; total: number }) {
@@ -15,18 +16,18 @@ export function SearchTools({ filters, total }: { filters: TenderFilters; total:
   const query = params.toString();
   const suffix = query ? `?${query}` : "";
   return (
-    <details className="relative">
-      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 lg:min-h-8 [&::-webkit-details-marker]:hidden">
+    <Dropdown className="relative">
+      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md border border-rule bg-white px-3 text-sm font-medium text-ink hover:border-ink-3 lg:min-h-9 [&::-webkit-details-marker]:hidden">
         <Link2 className="size-4" aria-hidden="true" />
         Guardar o compartir
       </summary>
-      <div className="absolute right-0 z-20 mt-1 w-72 rounded-lg border border-slate-200 bg-white p-1">
+      <div className="absolute right-0 z-20 mt-1 w-72 rounded-lg border border-rule bg-white p-1">
         <CopyLinkButton className={ITEM} />
         <a className={ITEM} href={`/api/exportar${suffix}`} download>
           <Download className="size-4" aria-hidden="true" />
           <span>
             Descargar CSV
-            <span className="block text-xs text-slate-600">
+            <span className="block text-xs text-ink-2">
               {total > EXPORT_MAX_ROWS ? `Primeras ${EXPORT_MAX_ROWS.toLocaleString("es-CL")} de ${total.toLocaleString("es-CL")}` : "Abre en Excel o Google Sheets"}
             </span>
           </span>
@@ -35,11 +36,11 @@ export function SearchTools({ filters, total }: { filters: TenderFilters; total:
           <Rss className="size-4" aria-hidden="true" />
           <span>
             Seguir con un lector de feeds
-            <span className="block text-xs text-slate-600">Atom: avisa de nuevas licitaciones</span>
+            <span className="block text-xs text-ink-2">Atom: avisa de nuevas licitaciones</span>
           </span>
         </a>
       </div>
-    </details>
+    </Dropdown>
   );
 }
 

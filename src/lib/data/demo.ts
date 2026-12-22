@@ -4,13 +4,16 @@ import type {
   ExportRow,
   FilterOption,
   FilterOptions,
+  MechanismValue,
+  SearchFacets,
   SimilarTender,
   SuggestionKind,
   Tender,
   TenderFilters,
   TenderSearchResult,
 } from "@/lib/types";
-import { isClosingSoon, santiagoDateKey } from "@/lib/time";
+import { isCompraAgil, MECHANISM_COPY, mechanismOf } from "@/lib/mechanism";
+import { isClosingSoon, santiagoDateKey, shiftDateKey } from "@/lib/time";
 
 function hoursFrom(now: Date, hours: number): string {
   return new Date(now.getTime() + hours * 3_600_000).toISOString();
@@ -369,6 +372,101 @@ export function demoTenders(now = new Date()): Tender[] {
       },
       now,
     ),
+    // Compras ágiles (API v2): sin tipo de licitación ni código de organismo; monto disponible.
+    tender(
+      {
+        id: "demo-ca-1",
+        externalCode: "DEMO-2676-1008-COT26",
+        title: "Tres escritorios con instalación para oficina comunitaria",
+        description: "Escritorios de melamina con instalación incluida. Adjuntar cotización detallada y ficha técnica.",
+        status: "Publicada",
+        statusCode: 5,
+        tenderType: null,
+        organizationCode: null,
+        organizationName: "Municipalidad de ejemplo",
+        region: "Región Metropolitana de Santiago",
+        commune: null,
+        publishedAt: hoursFrom(now, -5),
+        closingAt: hoursFrom(now, 22),
+        estimatedAmount: 240_000,
+        currency: "CLP",
+        officialUrl: null,
+        rubrics: [{ slug: "mobiliario-oficina", name: "Mobiliario y oficina" }],
+        categories: [{ code: "56101700", name: "Muebles de oficina" }],
+        items: [
+          {
+            id: "demo-ca-1-item-1",
+            externalItemCode: "1",
+            productCode: "56101703",
+            category: { code: "56101700", name: "Muebles de oficina" },
+            productName: "Escritorios",
+            description: "Escritorio con instalación.",
+            quantity: 3,
+            unitOfMeasure: "EA",
+          },
+        ],
+        keyDates: { secondCallClosing: hoursFrom(now, 46) },
+        conditions: {
+          buyingUnit: "Departamento de adquisiciones",
+          deliveryAddress: "Avenida de ejemplo 753",
+          deliveryDays: 2,
+          call: 1,
+          offersReceived: 0,
+        },
+      },
+      now,
+    ),
+    tender(
+      {
+        id: "demo-ca-2",
+        externalCode: "DEMO-2467-916-COT26",
+        title: "Adquisición de artículos de aseo para consultorio",
+        description: null,
+        status: "Publicada",
+        statusCode: 5,
+        tenderType: null,
+        organizationCode: null,
+        organizationName: "Servicio de salud de ejemplo",
+        region: "Región de Valparaíso",
+        commune: null,
+        publishedAt: hoursFrom(now, -26),
+        closingAt: hoursFrom(now, 4),
+        estimatedAmount: 48_480,
+        currency: "CLP",
+        officialUrl: null,
+        rubrics: [],
+        categories: [],
+        items: [],
+        conditions: { buyingUnit: "Abastecimiento", call: 2, offersReceived: 1 },
+        keyDates: { firstCallClosing: hoursFrom(now, -20) },
+      },
+      now,
+    ),
+    tender(
+      {
+        id: "demo-ca-3",
+        externalCode: "DEMO-3159-169-COT26",
+        title: "Elementos de salvataje para piscina municipal",
+        description: null,
+        status: "Proveedor seleccionado",
+        statusCode: 8,
+        tenderType: null,
+        organizationCode: null,
+        organizationName: "Corporación deportiva de ejemplo",
+        region: "Región de Arica y Parinacota",
+        commune: null,
+        publishedAt: hoursFrom(now, -90),
+        closingAt: hoursFrom(now, -40),
+        estimatedAmount: 610_000,
+        currency: "CLP",
+        officialUrl: null,
+        rubrics: [],
+        categories: [],
+        items: [],
+        conditions: { buyingUnit: "Unidad de compras", call: 1, offersReceived: 4 },
+      },
+      now,
+    ),
   ];
 }
 
@@ -458,6 +556,10 @@ function markSnippet(text: string, needles: string[]): string {
   return `${start > 0 ? "… " : ""}${result.trim()}${end < text.length ? " …" : ""}`;
 }
 
+function itemMechanism(item: Tender): "licitacion" | "compra_agil" {
+  return isCompraAgil(item.externalCode) ? "compra_agil" : "licitacion";
+}
+
 function isOpen(item: Tender, now: Date): boolean {
   return item.statusCode === 5 && (!item.closingAt || new Date(item.closingAt) > now);
 }
@@ -469,6 +571,7 @@ function filterDemo(filters: TenderFilters, now: Date): Tender[] {
     filters.currency ?? (filters.minAmount !== undefined || filters.maxAmount !== undefined ? "CLP" : undefined);
   const query = filters.q ? parseQuery(filters.q) : null;
   const today = santiagoDateKey(now);
+  const mechanism = mechanismOf(filters);
   const result: Tender[] = [];
   for (const source of all) {
     const item = { ...source };
@@ -483,6 +586,7 @@ function filterDemo(filters: TenderFilters, now: Date): Tender[] {
     }
     const vigente = isOpen(item, now);
     const keep =
+      (mechanism === "todas" || itemMechanism(item) === mechanism) &&
       published >= filters.publishedFrom &&
       published <= filters.publishedTo &&
       (!filters.code || fold(item.externalCode).includes(fold(filters.code))) &&
@@ -634,8 +738,8 @@ export function suggestionsDemo(
     .slice(0, Math.min(Math.max(query.limit ?? 10, 1), 20));
 }
 
-export function demoMetrics(now = new Date()): DashboardMetrics {
-  const all = demoTenders(now);
+export function demoMetrics(now = new Date(), mechanism: MechanismValue = "licitacion"): DashboardMetrics {
+  const all = demoTenders(now).filter((item) => mechanism === "todas" || itemMechanism(item) === mechanism);
   return {
     recent: all.length,
     open: all.filter((item) => isOpen(item, now)).length,
@@ -670,10 +774,51 @@ export function demoOptions(now = new Date()): FilterOptions {
   };
 }
 
+function countBy(items: Tender[], key: (item: Tender) => Array<[value: string, label: string]>): SearchFacets["regions"] {
+  const counts = new Map<string, { value: string; label: string; count: number }>();
+  for (const item of items) {
+    for (const [value, label] of key(item)) {
+      const current = counts.get(value) ?? { value, label, count: 0 };
+      current.count += 1;
+      counts.set(value, current);
+    }
+  }
+  return [...counts.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "es-CL"));
+}
+
+/** Misma semántica que `public.search_facets`: cada faceta sin su propio filtro. */
+export function facetsDemo(filters: TenderFilters, now = new Date()): SearchFacets {
+  const today = santiagoDateKey(now);
+  const last = shiftDateKey(today, 13);
+  const withoutClosing = filterDemo({ ...filters, closingFrom: undefined, closingTo: undefined }, now);
+  const closingKeys = withoutClosing.map((item) => (item.closingAt ? santiagoDateKey(new Date(item.closingAt)) : null));
+  return {
+    total: filterDemo(filters, now).length,
+    closingDays: Array.from({ length: 14 }, (_, index) => {
+      const date = shiftDateKey(today, index);
+      return { date, count: closingKeys.filter((key) => key === date).length };
+    }),
+    closingLater: closingKeys.filter((key) => key !== null && key > last).length,
+    regions: countBy(filterDemo({ ...filters, region: undefined, commune: undefined }, now), (item) =>
+      item.region ? [[item.region, item.region]] : [],
+    ),
+    rubrics: countBy(filterDemo({ ...filters, rubric: undefined }, now), (item) =>
+      item.rubrics.map((rubric): [string, string] => [rubric.slug, rubric.name]),
+    ),
+    tenderTypes: countBy(filterDemo({ ...filters, tenderType: undefined }, now), (item) =>
+      item.tenderType ? [[item.tenderType, item.tenderType]] : [],
+    ),
+    mechanisms: countBy(filterDemo({ ...filters, mechanism: "todas" }, now), (item): Array<[string, string]> => [
+      [itemMechanism(item), MECHANISM_COPY[itemMechanism(item)].tab],
+    ]).sort((a, b) => a.value.localeCompare(b.value)),
+  };
+}
+
 export function dashboardDemo(filters: TenderFilters, now = new Date()): DashboardData {
   return {
     search: searchDemo(filters, now),
-    metrics: demoMetrics(now),
+    facets: facetsDemo(filters, now),
+    metrics: demoMetrics(now, mechanismOf(filters)),
     options: demoOptions(now),
     sync: {
       lastSuccessfulAt: hoursFrom(now, -0.3),

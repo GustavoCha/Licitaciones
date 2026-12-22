@@ -2,11 +2,12 @@
 
 El código de las Fases 0 y 1 se subió a `main` el 21-dic-2026. Ningún paso de Vercel ni de Supabase se ejecutó desde aquí. Los pasos marcados como pendientes los ejecuta una persona con acceso a GitHub, Vercel y Supabase.
 
-## Estado al 21-dic-2026
+## Estado al 22-dic-2026
 
 | Componente | Versión | Nota |
 | --- | --- | --- |
-| Base de datos Supabase | **Nueva**: migraciones 0001–0005 aplicadas | Ver [MIGRATIONS.md](MIGRATIONS.md). |
+| Base de datos Supabase | **Nueva**: migraciones 0001–0007 aplicadas (0006 el 21-dic-2026 para el rediseño, 0007 el 22-dic-2026 para Compra Ágil) | Ver [MIGRATIONS.md](MIGRATIONS.md). La web anterior no usa `search_facets`, y las RPC llamadas sin `p_mechanism` siguen devolviendo sólo licitaciones, así que 0006 y 0007 no la afectan. |
+| Rediseño y Compra Ágil | **Sólo local, sin commit** | Antes de cargar compras ágiles en producción hay que seguir la sección 7. |
 | GitHub Action "Data sync" | **Nueva** desde la primera ejecución posterior al push | El código anterior también funcionaba con el esquema nuevo: 285 actualizaciones a las 19:02 UTC. |
 | Vercel (web) | Según la integración Git de Vercel | Si Vercel despliega `main` automáticamente, producción ya corre el código nuevo. Si no, sigue el anterior: sus RPC responden 200, pero los filtros de categoría, comuna y organismo aparecen **vacíos** porque `get_filter_options` ya no entrega esas listas. |
 | Código nuevo | En `main` | Ver [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md). |
@@ -73,7 +74,7 @@ Sobre la URL de producción:
   - [ ] el organismo y la comuna sugieren opciones al escribir;
   - [ ] la comuna depende de la región;
   - [ ] las regiones van de norte a sur.
-- [ ] Vista tabla y 50 por página; los filtros se conservan.
+- [ ] 50 por página conserva los filtros; un enlace antiguo con `vista=tabla` muestra la lista.
 - [ ] Ficha de una licitación:
   - [ ] hitos con "Próximo hito";
   - [ ] condiciones;
@@ -81,6 +82,16 @@ Sobre la URL de producción:
   - [ ] similares;
   - [ ] "Agregar al calendario" descarga un `.ics`.
 - [ ] `/licitaciones/NO-EXISTE` responde 404.
+- [ ] Rediseño:
+  - [ ] la agenda de cierres muestra 14 días; un día filtra el listado y su conteo calza con el total;
+  - [ ] las facetas de región, área y tipo muestran conteos y se pueden quitar;
+  - [ ] el título en el listado abre la vista rápida; Esc vuelve al listado; recargar muestra la ficha completa;
+  - [ ] en `/seguidas`, cambiar la etapa y escribir una nota sobrevive a una recarga;
+  - [ ] "Agregar todos los plazos a mi calendario" descarga `licitafoco-seguidas.ics`;
+  - [ ] en móvil, el botón "Filtros" abre la hoja y elegir una faceta la cierra;
+  - [ ] "Ocultar" pliega la agenda y sigue plegada al recargar; "Mostrar" la vuelve a abrir;
+  - [ ] el menú de orden y "Guardar o compartir" se cierran al hacer clic afuera o con Esc;
+  - [ ] con datos de más de `SYNC_STALE_AFTER_HOURS`, el punto de estado de la cabecera es ámbar.
 - [ ] Seguir una licitación y verla en `/seguidas` después de recargar.
 - [ ] `/api/exportar?q=aseo` descarga un CSV que se abre bien en Excel (separador `;` y acentos correctos).
 - [ ] `/feed.xml?q=aseo` es un Atom válido.
@@ -119,6 +130,48 @@ Sobre la URL de producción:
 - [ ] `/api/health` nunca pasa a `stale`, que responde 503.
 - [ ] Dependabot abre sus primeros PR el lunes a las 08:00 (hora de Chile). Revisarlos antes de unirlos.
 
+## 7. Compra Ágil
+
+**El orden importa.** El ETL de licitaciones que hoy está en `main` no filtra por mecanismo. Si encuentra compras ágiles en la tabla, las pide a la API v1 y gasta su presupuesto en ellas. Por eso las compras ágiles se cargan sólo después de subir el código que filtra `mechanism = 'licitacion'`. Hoy la base tiene 0 compras ágiles: las 300 de la prueba de escritura se borraron.
+
+1. [x] Migración 0007 aplicada en Supabase (22-dic-2026).
+2. [ ] Subir el código a `main`. El mismo commit trae el filtro del ETL v1, el ETL de Compra Ágil, el paso nuevo del workflow y la interfaz.
+3. [ ] Confirmar que el workflow **Data sync** tiene el paso "Sincronizar compras ágiles" y estas variables, con sus valores por defecto ya en el YAML:
+
+   | Variable | Valor | Para qué |
+   | --- | --- | --- |
+   | `CA_REQUEST_BUDGET` | 250 | Solicitudes a la v2 por run |
+   | `CA_REQUEST_INTERVAL_MS` | 3000 | Espera entre solicitudes; la v2 corta ráfagas con 429 |
+   | `CA_RETENTION_DAYS` | 10 | Días que se conservan las compras ágiles |
+   | `CA_OVERLAP_MINUTES` | 15 | Solape del cursor incremental |
+   | `CA_SNAPSHOT_HOURS` | 24 | Cada cuánto se repite la foto de las publicadas |
+   | `SYNC_DAILY_REQUEST_CAP` | 9000 | Tope diario de ambas fuentes juntas |
+
+   No hacen falta secretos nuevos: la v2 usa el mismo `MERCADO_PUBLICO_TICKET`.
+4. [ ] **Primer run.** Sin cursor, el ETL toma una foto de las compras ágiles publicadas de los últimos 30 días, unas 83 páginas de 50. Puede tomar dos o tres runs horarios en completarse, porque cada run usa hasta 250 solicitudes y la foto sólo empieza si quedan al menos 100. Para no esperar, se puede correr a mano: GitHub → Actions → **Data sync** → Run workflow, o `npm run sync:compra-agil` en local.
+5. [ ] Revisar la ejecución:
+
+   ```sql
+   select status, api_requests, metadata from public.sync_runs
+   where source = 'compra_agil' order by started_at desc limit 1;
+   select synced_until, last_success_at, last_snapshot_at, last_error from public.source_cursors;
+   select mechanism, count(*) from public.tenders group by 1;
+   ```
+
+   Valores esperados:
+   - `status` = `success` o `partial`;
+   - `errorsByKind` sin `ticket_invalid`;
+   - `last_snapshot_at` con fecha cuando la foto termina.
+6. [ ] En producción:
+   - [ ] el selector "Tipo de compra" muestra conteos en las tres opciones;
+   - [ ] "Compras ágiles" lista filas con la marca "Compra Ágil";
+   - [ ] la ficha de una compra ágil muestra "Monto disponible", llamado, entrega y productos;
+   - [ ] **el botón "Ver en Mercado Público" abre la ficha correcta** (`buscador.mercadopublico.cl/ficha?code=…`; no se pudo verificar de forma automática).
+7. [ ] Observar 48 horas:
+   - [ ] `requestsToday` de ambas fuentes por debajo de 9.000;
+   - [ ] `rate_limited` excepcional;
+   - [ ] la cabecera sigue midiendo sólo las licitaciones.
+
 ## Reversión
 
 | Qué | Cómo | Riesgo |
@@ -126,4 +179,5 @@ Sobre la URL de producción:
 | Web | Vercel → Deployments → *Instant Rollback* al despliegue anterior | Bajo: se verificó que el código anterior funciona con el esquema nuevo, aunque con los filtros vacíos. |
 | Sync | Revertir el commit en `main`, o desactivar temporalmente el workflow | Bajo: el ETL anterior es compatible con el esquema. |
 | Base | No hace falta revertir. Cada migración describe su recuperación en [MIGRATIONS.md](MIGRATIONS.md). | El cambio de montos 0 → `NULL` es intencional e irreversible. |
+| Compra Ágil | Desactivar el paso "Sincronizar compras ágiles" del workflow y ejecutar `select public.cleanup_compras_agiles(8);` con la clave de servicio, o `delete from public.tenders where mechanism = 'compra_agil';` | Bajo: la interfaz muestra 0 en "Compras ágiles" y las licitaciones no cambian. |
 | Caché | Sin `REVALIDATE_SECRET`, la caché expira sola en 5 minutos (búsqueda y ficha) o en 15 (opciones y similares). | — |

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { buttonVariants } from "@/components/ui/button";
+import { officialUrlFor } from "@/lib/mechanism";
 import { cn } from "@/lib/utils";
 
 /** Formato de los códigos externos de Mercado Público (p. ej. 1234-56-LE26). */
@@ -29,10 +30,10 @@ export function MissingTenderHelp() {
   const official = code && OFFICIAL_CODE.test(code) && !code.toUpperCase().startsWith("DEMO");
   return (
     <>
-      <p className="mt-3 text-sm leading-6 text-slate-700">
+      <p className="mt-3 text-sm leading-6 text-ink-2">
         {code ? (
           <>
-            No encontramos la licitación <span className="font-mono">{code}</span> en LicitaFoco.
+            No encontramos la licitación <span className="num">{code}</span> en LicitaFoco.
           </>
         ) : (
           "No encontramos esta licitación en LicitaFoco."
@@ -46,7 +47,7 @@ export function MissingTenderHelp() {
         </Link>
         {official && (
           <a
-            href={`https://www.mercadopublico.cl/Procurement/Modules/RFB/DetailsAcquisition.aspx?idlicitacion=${encodeURIComponent(code)}`}
+            href={officialUrlFor(code)}
             target="_blank"
             rel="noreferrer"
             className={cn(buttonVariants({ variant: "outline" }))}

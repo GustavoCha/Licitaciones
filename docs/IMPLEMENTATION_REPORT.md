@@ -34,6 +34,75 @@ La puerta de calidad final pasó completa:
 
 La base de datos real ya tiene las migraciones 0001–0005. El Action usa el código nuevo desde su siguiente ejecución. La web depende de la integración Git de Vercel (ver el checklist).
 
+## Rediseño de la interfaz (21-dic-2026, posterior a las Fases 0 y 1)
+
+Pedido después de revisar producción: la portada se veía genérica y no daba razones para preferirla frente a otros buscadores de licitaciones. Se tomaron referencias visuales de 21st.dev (paneles de filtros con conteos, hojas laterales, tableros por etapa) y se rehízo la interfaz completa sin cambiar el stack.
+
+| Área | Qué hay ahora |
+| --- | --- |
+| Portada | Título condensado y una frase con las métricas de la ventana; buscador grande con atajo `/`; **agenda de cierres** de 14 días (cada barra filtra por ese día) |
+| Filtros | Facetas con conteo para región (de norte a sur), área de negocio y tipo; el resto queda en "Más filtros", "Monto" y "Fechas" de un solo formulario. En móvil es una hoja que se cierra al elegir una faceta |
+| Resultados | Fila con bloque de fecha (día grande, cuenta regresiva y borde de urgencia), área, organismo, región corta, monto y acciones. Sin vista de tabla (ver más abajo) |
+| Vista rápida | El título abre la ficha en un panel lateral (ruta interceptada); Esc vuelve al listado; la URL recargada es la ficha completa |
+| Ficha | Cabecera con plazo, monto, publicación y ubicación; enlace a las otras licitaciones del organismo; áreas enlazadas al filtro |
+| Seguidas | Tablero por etapa (por revisar, preparando oferta, oferta enviada), nota por licitación y un `.ics` con todos los plazos |
+| Marca | Logotipo y favicon nuevos; tipografía Archivo; paleta tinta azul y violeta de acción |
+
+Piezas técnicas:
+
+- Migración `202612210006_search_facets` (aplicada en Supabase) y su espejo en modo demo (`facetsDemo`). Ver [MIGRATIONS.md](MIGRATIONS.md).
+- Rutas nuevas: `@modal/(.)licitaciones/[codigo]` y `GET /api/seguidas/calendario`.
+- Se eliminaron `metrics-strip.tsx` y `source-footer.tsx`; la atribución de la fuente pasó al pie del sitio.
+- Las pruebas quedaron en [TEST_RESULTS.md](TEST_RESULTS.md#rediseño-de-la-interfaz-21-dic-2026).
+
+Ajustes tras la primera revisión (22-dic-2026):
+
+- **Sin vista de tabla.** Se eliminó (`tender-table.tsx`, el parámetro `vista` y su selector): no aportaba frente a la lista. Los enlaces antiguos con `vista=tabla` siguen funcionando y muestran la lista.
+- **Menús que se cierran solos.** "Orden" y "Guardar o compartir" se cierran al hacer clic o mover el foco afuera, con Esc y al elegir una opción (`dropdown.tsx`, sobre `<details>`).
+- **Agenda plegable.** Botón "Ocultar"/"Mostrar"; plegada deja un resumen ("Hoy cierran 12 y mañana 47."). La preferencia va en la cookie `lf-agenda` para que la portada llegue plegada sin parpadeo.
+- **Estado de datos coherente.** El punto de la cabecera pasa a ámbar cuando el aviso de datos desactualizados está visible.
+
+Segunda revisión (22-dic-2026):
+
+- **"Ver más" al final.** Al abrir una faceta larga, el botón "Ver menos" queda después de la última opción y no arriba.
+- **Regiones plegables.** Muestran las 6 con más resultados, más la elegida, y un "Ver N más".
+- **Compra Ágil y "Tipo de compra"** (ver la sección siguiente).
+
+## Compra Ágil (22-dic-2026)
+
+Pedido: separar "Licitaciones, compras ágiles o todas", y que ese sea el filtro más importante de la página. Resuelve la [decisión 2](PRODUCT_DECISIONS.md#2-compra-ágil-v2).
+
+| Área | Qué hay ahora |
+| --- | --- |
+| Portada | Selector "Tipo de compra" sobre el título: Licitaciones, Compras ágiles y Todas, cada una con su conteo y una explicación corta. El título, el buscador, el conteo de resultados y el estado vacío cambian según el mecanismo |
+| Filtros | "Tipo de compra" es el primer grupo del panel, en escritorio y en móvil. "Tipo de licitación" se oculta con compras ágiles. El campo de código acepta `1234-5-LE26` y `2676-1008-COT26` |
+| Resultados | Marca "Compra Ágil" en cada fila. Muestra "Monto disponible" en vez de "Monto estimado", y "Productos pendientes de actualización" mientras falta el detalle |
+| Ficha | Llamado (primero o segundo), cierre del primer y segundo llamado, ofertas recibidas, dirección y plazo de entrega. El enlace oficial va al buscador de Mercado Público y la miga de pan vuelve a "Todas las compras ágiles" |
+| Exportaciones | CSV y feed respetan el mecanismo; en el CSV, la columna Tipo dice "Compra Ágil" |
+
+Piezas técnicas:
+
+- **Migración `202612220007_compra_agil`** (aplicada en Supabase):
+  - columna generada `tenders.mechanism`;
+  - `p_mechanism` en las RPC públicas, con `licitacion` por defecto para el frontend desplegado;
+  - `source_cursors` y `sync_runs.source`;
+  - `cleanup_compras_agiles`.
+  - Ver [MIGRATIONS.md](MIGRATIONS.md).
+- **Cliente y normalizador v2:** `src/lib/chilecompra/compra-agil.ts`.
+- **Plan de sincronización:** `src/lib/sync/compra-agil-plan.ts`.
+- **ETL:** `scripts/sync-compra-agil.ts`. Comparte con el de licitaciones el candado, la redacción de secretos y el tope diario (`scripts/sync-common.ts`).
+- **Workflow:** paso "Sincronizar compras ágiles" después de las licitaciones, con `timeout-minutes: 55`.
+- **ETL de licitaciones:** al elegir qué detallar, filtra `mechanism = 'licitacion'`. Sin ese filtro, pediría compras ágiles a la v1.
+- **Modo demo:** 3 compras ágiles ficticias (abierta con productos, abierta sin detalle y con proveedor seleccionado).
+- **Pruebas:** en [TEST_RESULTS.md](TEST_RESULTS.md#compra-ágil-y-selector-tipo-de-compra-22-dic-2026).
+
+Límites conocidos:
+
+- **Detalle parcial.** Con 250 solicitudes por run, no todas las compras ágiles abiertas alcanzan a tener sus productos.
+- **Enlace oficial sin verificar** en un navegador.
+- **Cuota.** No se sabe si la v2 comparte la cuota diaria con la v1.
+- **Producción aún sin compras ágiles.** La base no las tendrá hasta subir este código a `main` y que corra el primer sync.
+
 ## Qué cambió
 
 ### Ingesta (ETL)

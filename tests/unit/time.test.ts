@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  closingCountdown,
   closingLabel,
   closingUrgency,
+  deadlineParts,
+  describeDateKey,
   formatAge,
   formatDateRange,
   formatDeadline,
@@ -81,5 +84,29 @@ describe("deadlines and money (F-4, F-5, F-10, L-2, L-7)", () => {
     expect(formatAge("2026-12-21T14:35:00Z", now)).toBe("hace 25 min");
     expect(formatAge("2026-12-21T12:00:00Z", now)).toBe("hace 3 h");
     expect(formatAge(null, now)).toBeNull();
+  });
+});
+
+describe("deadline block helpers", () => {
+  const now = new Date("2026-12-21T15:00:00Z"); // 12:00 h en Chile (verano, UTC-3)
+
+  it("splits the closing into Chilean weekday, day, month and time", () => {
+    expect(deadlineParts("2026-12-22T18:00:00Z")).toEqual({ weekday: "mar", day: "22", month: "dic", time: "15:00", year: "2026" });
+    expect(deadlineParts("2026-09-01T15:00:00Z")?.month).toBe("sept");
+    expect(deadlineParts(null)).toBeNull();
+  });
+
+  it("counts down in words, never relying on color", () => {
+    expect(closingCountdown("2026-12-21T15:40:00Z", now)).toBe("Quedan 40 min");
+    expect(closingCountdown("2026-12-21T20:00:00Z", now)).toBe("Quedan 5 h");
+    expect(closingCountdown("2026-12-22T22:00:00Z", now)).toBe("Mañana");
+    expect(closingCountdown("2026-12-25T15:00:00Z", now)).toBe("En 4 días");
+    expect(closingCountdown("2026-12-21T14:00:00Z", now)).toBe("Cerrada");
+    expect(closingCountdown(null, now)).toBe("Sin fecha de cierre");
+  });
+
+  it("describes agenda days and marks weekends", () => {
+    expect(describeDateKey("2026-12-26")).toMatchObject({ weekday: "sáb", day: 26, month: "dic", weekend: true });
+    expect(describeDateKey("2026-12-28")).toMatchObject({ long: "lunes, 28 de diciembre", weekend: false });
   });
 });

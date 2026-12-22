@@ -6,7 +6,7 @@ export function Select({ className, children, ...props }: React.ComponentProps<"
   return (
     <select
       className={cn(
-        "h-11 w-full lg:h-10 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-950 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20",
+        "h-11 w-full rounded-md border border-rule bg-white px-3 text-sm text-ink outline-none hover:border-ink-3 focus-visible:border-stamp focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-stamp/25 lg:h-10",
         className,
       )}
       {...props}

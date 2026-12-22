@@ -1,45 +1,60 @@
 @import "tailwindcss";
 
-:root {
-  --ground: #f8fafc;
-  --surface: #ffffff;
-  --frame: #eef5f4;
-  --text: #0f172a;
-  --muted: #475569;
-  --accent: #0d9488;
-  --border: #e2e8f0;
-  --control: #cbd5e1;
-}
-
-* {
-  box-sizing: border-box;
-}
-
-html {
-  background: var(--frame);
-  color: var(--text);
-  scroll-behavior: smooth;
-}
-
-body {
-  margin: 0;
-  min-width: 320px;
-  background: var(--ground);
-  color: var(--text);
-  font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  text-rendering: optimizeLegibility;
-}
-
-::selection {
-  background: #99f6e4;
-  color: #042f2e;
-}
-
 /*
- * En la capa `base`: fuera de capa, estas reglas ganaban a las utilidades de Tailwind
- * (`text-sm`, `font-medium`) y los botones quedaban con otro tamaño que los enlaces vecinos.
+ * Sistema visual "Framed sheet" (AGENTS.md): superficies planas, borde fino, sin gradientes ni
+ * sombras decorativas. El color sólo comunica estado o acción:
+ *   tinta     texto e interfaz neutra
+ *   timbre    acción y selección (el violeta del timbre de oficina pública)
+ *   vence     cierre en menos de 24 h o alerta
+ *   pronto    cierre en menos de 72 h
+ *   abierta   recibe ofertas
+ * Contraste verificado sobre blanco: tinta 15,6:1; tinta-2 7,6:1; tinta-3 4,8:1; timbre 10,1:1;
+ * vence 6,6:1; pronto 6,4:1; abierta 6,2:1.
  */
+@theme inline {
+  --font-sans: var(--font-archivo), "Segoe UI", system-ui, sans-serif;
+}
+
+@theme {
+  --color-ink: #16233f;
+  --color-ink-2: #46546f;
+  --color-ink-3: #66738b;
+  --color-paper: #f2f4f7;
+  --color-rule: #d6dce5;
+  --color-rule-soft: #e8ecf1;
+  --color-stamp: #5a2a82;
+  --color-stamp-strong: #45206a;
+  --color-stamp-tint: #f1eaf8;
+  --color-due: #b42318;
+  --color-due-tint: #fdecea;
+  --color-soon: #8f4e07;
+  --color-soon-tint: #fcf0df;
+  --color-open: #1d6f47;
+  --color-open-tint: #e5f2eb;
+}
+
 @layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: var(--color-stamp-tint);
+    color: var(--color-stamp-strong);
+  }
+
   button,
   input,
   select,
@@ -54,10 +69,25 @@ body {
   summary {
     -webkit-tap-highlight-color: transparent;
   }
+
+  /* Foco visible y consistente en toda la interfaz (teclado), sin depender de cada componente. */
+  :focus-visible {
+    outline: 2px solid var(--color-stamp);
+    outline-offset: 2px;
+  }
 }
 
-.num {
+@utility num {
   font-variant-numeric: tabular-nums;
+}
+
+/* Cifras y fechas de plazo: Archivo condensada, la voz de la agenda de cierres. */
+@utility cond {
+  font-stretch: 72%;
+}
+
+@utility balance {
+  text-wrap: balance;
 }
 
 /*
@@ -77,11 +107,12 @@ body {
     overflow-y: auto;
     overscroll-behavior: contain;
     color: inherit;
-    border-left: 1px solid var(--border);
+    border: 0;
+    border-left: 1px solid var(--color-rule);
   }
 
   .filters-panel[popover]::backdrop {
-    background: rgb(15 23 42 / 0.45);
+    background: rgb(22 35 63 / 0.45);
   }
 
   @media (min-width: 64rem) {
@@ -92,12 +123,54 @@ body {
       width: auto;
       height: auto;
       overflow: visible;
+      border: 0;
     }
+  }
+
+  /* Vista rápida: `<dialog>` nativo como hoja lateral (foco atrapado y Esc sin JavaScript propio). */
+  .quick-view {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(100%, 44rem);
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-left: 1px solid var(--color-rule);
+    background: #fff;
+    color: inherit;
+    overscroll-behavior: contain;
+  }
+
+  .quick-view::backdrop {
+    background: rgb(22 35 63 / 0.45);
+  }
+
+  .quick-view[open] {
+    animation: quick-view-in 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  /* Barras de la agenda: crecen desde la línea base una sola vez, al cargar. */
+  .agenda-bar {
+    transform-origin: bottom;
+    animation: agenda-grow 520ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation-delay: calc(var(--i, 0) * 28ms);
   }
 }
 
-.balance {
-  text-wrap: balance;
+@keyframes quick-view-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+@keyframes agenda-grow {
+  from {
+    transform: scaleY(0);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -106,5 +179,12 @@ body {
   *::after {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
   }
+}
+
+/* Con la vista rápida abierta, la página de fondo no se desplaza. */
+html:has(dialog.quick-view[open]) {
+  overflow: hidden;
 }

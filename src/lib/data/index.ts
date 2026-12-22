@@ -12,6 +12,7 @@ import {
 } from "@/lib/data/demo";
 import {
   exportLive,
+  facetsLive,
   followedLive,
   metricsLive,
   optionsLive,
@@ -23,6 +24,7 @@ import {
   tenderLive,
 } from "@/lib/data/live";
 import { getEnv, hasPublicDatabaseConfig } from "@/lib/env";
+import { mechanismOf } from "@/lib/mechanism";
 import { createPublicClient } from "@/lib/supabase";
 import type {
   DashboardData,
@@ -31,6 +33,8 @@ import type {
   ExportRow,
   FilterOption,
   FilterOptions,
+  MechanismValue,
+  SearchFacets,
   SimilarTender,
   SuggestionKind,
   SyncStatus,
@@ -84,11 +88,16 @@ export function reportDataError(context: string, error: unknown): string {
 
 // S-6 / §5.6: cachés separadas. Métricas, opciones y estado son globales; la búsqueda usa como
 // clave los filtros ya normalizados por parseTenderFilters (parámetros desconocidos descartados).
-const cachedSearch = unstable_cache(async (filters: TenderFilters) => searchLive(client(), filters), ["lf-search-v2"], {
+const cachedSearch = unstable_cache(async (filters: TenderFilters) => searchLive(client(), filters), ["lf-search-v3"], {
   revalidate: 300,
   tags: [TENDERS_CACHE_TAG],
 });
-const cachedMetrics = unstable_cache(async () => metricsLive(client()), ["lf-metrics-v2"], {
+// Las facetas no dependen del orden ni de la página: la clave los fija para compartir caché.
+const cachedFacets = unstable_cache(async (filters: TenderFilters) => facetsLive(client(), filters), ["lf-facets-v2"], {
+  revalidate: 300,
+  tags: [TENDERS_CACHE_TAG],
+});
+const cachedMetrics = unstable_cache(async (mechanism: MechanismValue) => metricsLive(client(), mechanism), ["lf-metrics-v3"], {
   revalidate: 300,
   tags: [TENDERS_CACHE_TAG],
 });
@@ -180,8 +189,23 @@ function unconfigured(filters: TenderFilters): DashboardData {
     metrics: emptyMetrics,
     options: emptyOptions,
     sync: { lastSuccessfulAt: null, lastAttemptAt: null, status: "never" },
+    facets: null,
     mode: "unconfigured",
   };
+}
+
+function facetKey(filters: TenderFilters): TenderFilters {
+  return { ...filters, sort: "recent", page: 1, pageSize: 25 };
+}
+
+/** Las facetas son un complemento: si fallan se registra el incidente y la búsqueda sigue. */
+async function facetsOrNull(filters: TenderFilters): Promise<SearchFacets | null> {
+  try {
+    return await cachedFacets(facetKey(filters));
+  } catch (error) {
+    reportDataError("search_facets", error);
+    return null;
+  }
 }
 
 export async function getDashboardData(filters: TenderFilters): Promise<DashboardData> {
@@ -189,13 +213,14 @@ export async function getDashboardData(filters: TenderFilters): Promise<Dashboar
   if (env.DEMO_MODE === "true") return dashboardDemo(filters);
   if (!hasPublicDatabaseConfig(env)) return unconfigured(filters);
   try {
-    const [search, metrics, options, sync] = await Promise.all([
+    const [search, metrics, options, sync, facets] = await Promise.all([
       cachedSearch(filters),
-      cachedMetrics(),
+      cachedMetrics(mechanismOf(filters)),
       cachedOptions(),
       cachedSync(),
+      facetsOrNull(filters),
     ]);
-    return { search, metrics, options, sync, mode: "live" };
+    return { search, metrics, options, sync, facets, mode: "live" };
   } catch (error) {
     const incidentId = reportDataError("dashboard", error);
     return {

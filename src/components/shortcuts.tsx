@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 
@@ -10,7 +11,7 @@ import { cn } from "@/lib/utils";
  * Atajos de un clic (UX-3) sobre la búsqueda actual. Cada atajo se activa o desactiva sin perder
  * el resto de los filtros; el estado activo se anuncia con `aria-current`.
  */
-export function Shortcuts({ filters, view, now = new Date() }: { filters: TenderFilters; view: string; now?: Date }) {
+export function Shortcuts({ filters, now = new Date() }: { filters: TenderFilters; now?: Date }) {
   const today = santiagoDateKey(now);
   const window = publicDateWindow(now);
   const publishedToday = filters.publishedFrom === today && filters.publishedTo === window.to;
@@ -35,20 +36,21 @@ export function Shortcuts({ filters, view, now = new Date() }: { filters: Tender
     },
   ];
   return (
-    <nav aria-label="Atajos de búsqueda" className="mt-3">
-      <ul className="flex flex-wrap gap-2">
+    <nav aria-label="Atajos de búsqueda" className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:overflow-visible sm:px-0">
+      <ul className="flex w-max gap-1.5 sm:w-auto sm:flex-wrap">
         {items.map((item) => (
           <li key={item.key}>
             <Link
-              href={hrefWith(filters, item.changes, { view }, now) as Route}
+              href={hrefWith(filters, item.changes, now) as Route}
               aria-current={item.active ? "true" : undefined}
               className={cn(
-                "inline-flex min-h-11 items-center rounded-full border px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 lg:min-h-8",
+                "inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-sm font-medium lg:min-h-9",
                 item.active
-                  ? "border-teal-700 bg-teal-700 text-white hover:bg-teal-800"
-                  : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50",
+                  ? "border-stamp bg-stamp-tint text-stamp-strong"
+                  : "border-rule bg-white text-ink hover:border-ink-3",
               )}
             >
+              {item.active && <Check className="size-3.5" aria-hidden="true" />}
               {item.label}
             </Link>
           </li>

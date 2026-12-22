@@ -78,7 +78,7 @@ Abreviaturas de pruebas:
 | B-4 | P1 | Tabla `tender_events`. | ✅ | migración 0002 y `event-badges.tsx` | DB1 "detecta plazo extendido…", "registra cambios de estado, adjudicación…"; E2E "B-4/L-3" | Real: 9 eventos (8 `closing_extended` y 1 `status_changed`). | — |
 | B-5 | P1 | Saltar escrituras sin cambios; UPSERT de ítems. | ✅ | migraciones 0002 y 0004 | DB1 "un detalle idéntico no reescribe ítems…", "updated_at sólo avanza…" | Ver D-8. | — |
 | B-6 | P1 | Copia cruda saneada. | ✅ (apagada por defecto) | `private.tender_raw` (0002), `sanitizeRawDetail` en `normalizer.ts`, `cleanup_raw_payloads` | U `normalizer.test.ts` ("quita datos personales a cualquier profundidad"); DB1 "guarda la copia cruda sólo si se envía…" | Real: 4 filas, sin claves personales ni "@". | `SYNC_STORE_RAW=false` por defecto (decisión D-C). |
-| B-7 | P2 | Adaptadores por fuente (`TenderSource`). | ⏳ | — | — | — | Depende de las decisiones 2 (Compra Ágil v2) y 5 (OCDS). |
+| B-7 | P2 | Adaptadores por fuente (`TenderSource`). | ◐ | `src/lib/chilecompra/compra-agil.ts`, `scripts/sync-compra-agil.ts`, `scripts/sync-common.ts` | `compra-agil*.test.ts`, `tests/db/compra-agil.test.ts` | Local | La decisión 2 se resolvió el 22-dic-2026: Compra Ágil v2 tiene su propio cliente y ETL, que comparten candado, redacción y tope diario. Sin interfaz `TenderSource` común. OCDS (decisión 5) sigue pendiente. |
 | B-8 | P0 | Limpieza de stubs y estado terminal. | ✅ | `cleanup_old_tenders` (0001), estado `abandoned` tras `SYNC_MAX_ENRICHMENT_ATTEMPTS` | DB0 "limpia stubs…", "cierra ejecuciones huérfanas…" | — | — |
 | B-9 | P1 | Pruebas de contrato con fixtures. | ✅ | `tests/fixtures/chilecompra/*` (incluye `record-error-10000.json`, observado el 21-dic) | U `normalizer.test.ts`, `client.test.ts` | — | — |
 | B-10 | P1 | Prueba de humo de Modular. | ⏳ | — | — | Ver D-13. | Se necesita un código de licitación Modular conocido. Si la v1 no lo devuelve, hay que registrar la brecha en `/metodologia`. |
@@ -112,7 +112,7 @@ Abreviaturas de pruebas:
 
 | ID | Prioridad | Descripción | Estado | Archivos | Pruebas | Evidencia | Dependencias / decisión |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| L-1 | P1 | Vista compacta de tabla y 25/50 por página. | ✅ | `tender-table.tsx`, `view-controls.tsx` | E2E "L-1: la vista tabla y el tamaño de página conservan los filtros" | En móvil la tabla tiene desplazamiento horizontal sin desbordar la página (`scrollWidth` 412/412). | — |
+| L-1 | P1 | Vista compacta de tabla y 25/50 por página. | ✅ | `page-size-control.tsx` | E2E "L-1: el tamaño de página conserva los filtros…" | La tabla se implementó y luego se quitó a pedido el 22-dic-2026 (decisión H); queda 25/50 por página y `vista=tabla` se ignora. | — |
 | L-2 | P0 | Urgencia semántica. | ✅ | `src/lib/time.ts`, `tender-list.tsx` | U `time.test.ts`; E2E "F-4/L-7" | Neutro si está cerrada, ámbar bajo 72 h y rojo bajo 24 h. | Los recordatorios se obtienen con el `.ics` (G-5). |
 | L-3 | P1 | Insignias de evento. | ◐ | `event-badges.tsx`, `tender-actions.tsx` (`NewSinceVisitBadge`) | E2E "B-4/L-3", "G-2" | Nueva, Plazo extendido, Cambió el cierre, Cambió de estado, Cambió el monto, Cambiaron los productos, Adjudicada, Revocada o desierta. | "2º llamado" no se implementó: la v1 no tiene un campo documentado que lo indique. |
 | L-4 | P1 | "Por qué aparece". | ◐ | `snippet.tsx` (`Snippet`, `MatchReason`) | E2E "Q-2/Q-3" | Se resalta el extracto y se muestra "Coincide en …". | El chip del rubro con su código UNSPSC (`matched_code`) no se muestra en la tarjeta. |

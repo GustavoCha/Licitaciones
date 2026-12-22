@@ -22,6 +22,17 @@ test("searches and opens a tender in demo mode", async ({ page }) => {
   await expect(link).toBeVisible();
   await link.click();
 
+  // Desde el listado se abre la vista rápida; Esc vuelve al listado con la misma búsqueda.
+  const quickView = page.getByRole("dialog", { name: /plataforma municipal/i });
+  await expect(quickView).toBeVisible();
+  await expect(page).toHaveURL(/\/licitaciones\/DEMO-1042-18-LE26$/);
+  await page.keyboard.press("Escape");
+  await expect(quickView).toBeHidden();
+  await expect(page).toHaveURL(/q=software/);
+
+  // La ficha completa se abre como página propia.
+  await link.click();
+  await page.getByRole("dialog").getByRole("link", { name: "Ver ficha completa" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("plataforma municipal");
   await expect(page.getByRole("button", { name: /Ficha oficial no disponible/i })).toBeDisabled();
 });
@@ -45,16 +56,22 @@ test("UX-1/UX-2: sort is shown next to results and chips remove one filter", asy
   await expect(page).toHaveURL(/orden=amount_desc/);
 });
 
-test("F-7: there is a single filters form and it applies on mobile and desktop", async ({ page, isMobile }) => {
+test("F-7: there is a single filters form; facets and form combine on mobile and desktop", async ({ page, isMobile }) => {
   await page.goto("/");
   await expect(page.locator("form#filtros")).toHaveCount(1);
   await expect(page.locator('[name="codigo"]')).toHaveCount(1);
   await openFiltersIfMobile(page, isMobile);
-  await page.locator("summary").filter({ hasText: "Estado, monto y tipo" }).click();
-  await page.getByLabel("Tipo de licitación").selectOption("LE");
-  await page.getByRole("button", { name: "Aplicar filtros" }).click();
+  await page.getByRole("region", { name: "Tipo de licitación" }).getByRole("link", { name: /^LE/ }).click();
   await expect(page).toHaveURL(/tipo=LE/);
   await expect(results(page).getByRole("link", { name: /Tipo: LE/ })).toBeVisible();
+
+  // El formulario conserva la faceta elegida al aplicar el resto de los filtros.
+  await openFiltersIfMobile(page, isMobile);
+  await page.locator("summary").filter({ hasText: "Más filtros" }).click();
+  await page.getByLabel("Vigencia").selectOption("abiertas");
+  await page.getByRole("button", { name: "Aplicar filtros" }).click();
+  await expect(page).toHaveURL(/vigencia=abiertas/);
+  await expect(page).toHaveURL(/tipo=LE/);
 });
 
 test("F-2: closing sort lists open deadlines before finished ones", async ({ page }) => {
@@ -96,6 +113,8 @@ test("F-6: interactive controls are at least 44 px tall on mobile", async ({ pag
         if (box.width === 0 || box.height === 0) return false;
         // Enlaces dentro de un texto (títulos, párrafos) quedan exentos, como en WCAG 2.5.8.
         if (element.tagName === "A" && element.closest("h1, h2, h3, p")) return false;
+        // Ocultos visualmente hasta recibir foco (p. ej. "Saltar al contenido").
+        if (box.width <= 1 && box.height <= 1) return false;
         return box.height < 44;
       })
       .map((element) => `${element.tagName} ${element.textContent?.trim().slice(0, 30) ?? ""} ${element.getBoundingClientRect().height}`);
@@ -104,8 +123,7 @@ test("F-6: interactive controls are at least 44 px tall on mobile", async ({ pag
 });
 
 test("detail shows the tender type explanation and a pluralized item count", async ({ page }) => {
-  await page.goto("/?q=software");
-  await page.getByRole("link", { name: /desarrollo y mantenimiento/i }).click();
+  await page.goto("/licitaciones/DEMO-1042-18-LE26");
   await expect(page.getByText(/Licitación pública|Licitación privada/).first()).toBeVisible();
   await expect(page.getByText(/^\d+ ítems?$/)).toBeVisible();
 });

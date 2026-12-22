@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { loadEnvFile } from "node:process";
 
@@ -12,7 +11,7 @@ import {
   shouldStopRun,
   TicketInvalidError,
 } from "../src/lib/chilecompra/client";
-import { errorKind, redactSecrets } from "../src/lib/chilecompra/errors";
+import { errorKind } from "../src/lib/chilecompra/errors";
 import {
   normalizeDetail,
   normalizeListItem,
@@ -33,6 +32,15 @@ import {
   type EnrichmentState,
 } from "../src/lib/sync/policy";
 import { publicDateWindow, santiagoDateKey, shiftDateKey } from "../src/lib/time";
+import {
+  acquireLock,
+  chunks,
+  lockHolder,
+  releaseLock,
+  requestRevalidation,
+  requestsTodayExcluding,
+  safeError,
+} from "./sync-common";
 
 if (existsSync(".env.local")) loadEnvFile(".env.local");
 
@@ -57,21 +65,14 @@ function parseArgs(args: string[]): CliOptions {
   return options;
 }
 
-function chunks<T>(values: T[], size: number): T[][] {
-  const result: T[][] = [];
-  for (let index = 0; index < values.length; index += size) result.push(values.slice(index, index + size));
-  return result;
-}
-
-function safeError(error: unknown): string {
-  const message = error instanceof Error ? error.message : "Error desconocido";
-  return redactSecrets(message, [process.env.MERCADO_PUBLICO_TICKET, process.env.SUPABASE_SECRET_KEY]).slice(0, 1000);
-}
-
 async function selectExisting(client: SupabaseClient, codes: string[]): Promise<ExistingTender[]> {
   const result: ExistingTender[] = [];
   for (const batch of chunks(codes, 300)) {
-    const { data, error } = await client.from("tenders").select(STATE_COLUMNS).in("external_code", batch);
+    const { data, error } = await client
+      .from("tenders")
+      .select(STATE_COLUMNS)
+      .eq("mechanism", "licitacion")
+      .in("external_code", batch);
     if (error) throw new Error(`No se pudo leer el estado previo: ${error.message}`);
     result.push(...((data ?? []) as ExistingTender[]));
   }
@@ -85,6 +86,8 @@ async function selectEnrichmentBacklog(client: SupabaseClient): Promise<Existing
     const { data, error } = await client
       .from("tenders")
       .select(STATE_COLUMNS)
+      // Compra Ágil tiene su propia sincronización (API v2): la v1 no la conoce.
+      .eq("mechanism", "licitacion")
       .in("enrichment_status", ["pending", "partial", "failed"])
       .order("created_at", { ascending: true })
       .range(from, from + pageSize - 1);
@@ -125,27 +128,6 @@ async function recordEnrichmentFailure(
     next_enrichment_at: next.next_enrichment_at,
     published_at: current?.published_at ?? null,
   };
-}
-
-function lockHolder(): string {
-  const runner = process.env.GITHUB_RUN_ID ? `gha-${process.env.GITHUB_RUN_ID}` : "local";
-  return `${runner}-${randomUUID().slice(0, 8)}`;
-}
-
-async function acquireLock(client: SupabaseClient, holder: string, ttlSeconds: number): Promise<boolean> {
-  const { data, error } = await client.rpc("acquire_sync_lock", { p_holder: holder, p_ttl_seconds: ttlSeconds });
-  if (error) {
-    throw new Error(
-      `No se pudo tomar el candado de sincronización (${error.message}). ` +
-        "Aplica la migración 202612210001_phase0_security_and_data_quality.sql.",
-    );
-  }
-  return data === true;
-}
-
-async function releaseLock(client: SupabaseClient, holder: string): Promise<void> {
-  const { error } = await client.rpc("release_sync_lock", { p_holder: holder });
-  if (error) console.error(`[sync] No se pudo liberar el candado: ${safeError(error)}`);
 }
 
 async function main() {
@@ -217,35 +199,6 @@ function normalizeRows(rows: unknown[], label: string, failures: Array<{ code: s
     }
   }
   return { rows: result, invalid };
-}
-
-/** Solicitudes usadas hoy (día calendario de Chile) por otras ejecuciones; se suma la actual aparte. */
-async function requestsTodayExcluding(client: SupabaseClient, runId: string): Promise<number | null> {
-  const since = parseChileCompraDate(`${santiagoDateKey()}T00:00:00`);
-  if (!since) return null;
-  const { data, error } = await client
-    .from("sync_runs")
-    .select("api_requests")
-    .gte("started_at", since)
-    .neq("id", runId);
-  if (error) return null;
-  return (data ?? []).reduce((sum, row) => sum + Number((row as { api_requests: number }).api_requests ?? 0), 0);
-}
-
-/** Pide a la app invalidar su caché tras una carga útil (si hay secreto y URL pública). */
-async function requestRevalidation(env: ReturnType<typeof assertSyncEnv>): Promise<string> {
-  const site = process.env.SITE_URL;
-  if (!env.REVALIDATE_SECRET || !site || !site.startsWith("https://")) return "skipped";
-  try {
-    const response = await fetch(new URL("/api/revalidate", site), {
-      method: "POST",
-      headers: { "x-revalidate-secret": env.REVALIDATE_SECRET },
-      signal: AbortSignal.timeout(10_000),
-    });
-    return response.ok ? "ok" : `http_${response.status}`;
-  } catch {
-    return "error";
-  }
 }
 
 async function run(cli: CliOptions, env: ReturnType<typeof assertSyncEnv>, client: SupabaseClient) {
@@ -399,6 +352,7 @@ async function run(cli: CliOptions, env: ReturnType<typeof assertSyncEnv>, clien
     const { data: staleRows, error: staleError } = await client
       .from("tenders")
       .select(STATE_COLUMNS)
+      .eq("mechanism", "licitacion")
       .gte("published_at", parseChileCompraDate(`${publicWindow.from}T00:00:00`)!)
       .limit(5000);
     if (staleError) throw new Error(`No se pudieron leer licitaciones recientes: ${staleError.message}`);
@@ -542,7 +496,7 @@ async function run(cli: CliOptions, env: ReturnType<typeof assertSyncEnv>, clien
     const requestSummary = api.stats.summary();
     const otherRequests = await requestsTodayExcluding(client, runId);
     // B-10: invalida la caché de la app sólo cuando la carga dejó datos nuevos utilizables.
-    const revalidation = inserted + updated > 0 ? await requestRevalidation(env) : "skipped";
+    const revalidation = inserted + updated > 0 ? await requestRevalidation(env.REVALIDATE_SECRET) : "skipped";
     await updateRun(client, runId, {
       finished_at: new Date().toISOString(),
       status,

@@ -1,28 +1,30 @@
 import { AlertTriangle, Search, SlidersHorizontal, X } from "lucide-react";
 import type { Metadata, Route } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 
 import { AppShell } from "@/components/app-shell";
+import { ClosingAgenda } from "@/components/closing-agenda";
 import { DataNotice } from "@/components/data-notice";
 import { FILTERS_FORM_ID, FILTERS_PANEL_ID, FiltersPanel } from "@/components/filters-panel";
-import { MetricsStrip } from "@/components/metrics-strip";
 import { Pagination } from "@/components/pagination";
+import { MechanismSwitch } from "@/components/mechanism-tabs";
 import { LastVisitLink, RecentSearches, SearchTools } from "@/components/search-tools";
 import { Shortcuts } from "@/components/shortcuts";
 import { SortMenu } from "@/components/sort-menu";
-import { SourceFooter } from "@/components/source-footer";
 import { TenderList } from "@/components/tender-list";
-import { TenderTable } from "@/components/tender-table";
-import { ViewControls } from "@/components/view-controls";
+import { PageSizeControl } from "@/components/page-size-control";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { parseChileCompraDate } from "@/lib/chilecompra/normalizer";
 import { getDashboardData } from "@/lib/data";
 import { getEnv } from "@/lib/env";
 import { plural } from "@/lib/glossary";
-import { parseTenderFilters, parseView, type RawSearchParams } from "@/lib/search-params";
+import { MECHANISM_COPY, mechanismOf } from "@/lib/mechanism";
+import { AGENDA_COOKIE, AGENDA_HIDDEN } from "@/lib/preferences";
+import { parseTenderFilters, type RawSearchParams } from "@/lib/search-params";
 import { assessSyncHealth, type SyncHealth } from "@/lib/sync-health";
 import { formatAge, formatDateRange, formatDateTime, publicDateWindow } from "@/lib/time";
+import type { DashboardMetrics } from "@/lib/types";
 import { activeFilters, hrefWith, type ActiveFilter } from "@/lib/url";
 
 export const revalidate = 300;
@@ -34,7 +36,9 @@ export const metadata: Metadata = {
   },
 };
 
-/** Etiqueta corta de una búsqueda para "Recientes" (sólo si hay texto o filtros). */
+const COUNT = new Intl.NumberFormat("es-CL");
+
+/** Etiqueta corta de una búsqueda para "recientes" (sólo si hay texto o filtros). */
 function searchLabel(q: string | undefined, chips: ActiveFilter[]): string | null {
   const others = chips.filter((chip) => chip.key !== "q");
   if (q) return others.length ? `“${q}” + ${others.length} ${others.length === 1 ? "filtro" : "filtros"}` : `“${q}”`;
@@ -42,7 +46,7 @@ function searchLabel(q: string | undefined, chips: ActiveFilter[]): string | nul
   return others
     .slice(0, 2)
     .map((chip) => chip.value)
-    .join(" · ")
+    .join(", ")
     .concat(others.length > 2 ? ` + ${others.length - 2}` : "");
 }
 
@@ -53,10 +57,29 @@ function SyncBanner({ health, lastSuccessfulAt }: { health: SyncHealth; lastSucc
       ? "Todavía no hay una sincronización exitosa con Mercado Público. Los resultados pueden estar incompletos."
       : `Los datos pueden estar desactualizados: la última actualización exitosa fue ${formatAge(lastSuccessfulAt) ?? "hace varias horas"} (${formatDateTime(lastSuccessfulAt)}). Se muestran los datos válidos de esa carga.`;
   return (
-    <div className="mb-5 flex gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="status">
-      <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+    <div className="mb-4 flex gap-3 rounded-md border border-soon/30 bg-soon-tint px-3 py-2.5 text-sm text-ink" role="status">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-soon" aria-hidden="true" />
       <p>{text}</p>
     </div>
+  );
+}
+
+/** Resumen de la ventana pública en una frase (no depende de los filtros). */
+function WindowSummary({ metrics, windowLabel, live }: { metrics: DashboardMetrics; windowLabel: string; live: boolean }) {
+  if (!metrics.recent) return <p className="mt-2 text-base text-ink-2">Publicadas del {windowLabel}.</p>;
+  return (
+    <p className="mt-2 max-w-3xl text-base leading-7 text-ink-2">
+      <span className="num font-semibold text-ink">{COUNT.format(metrics.recent)}</span> publicadas en Mercado Público del {windowLabel}
+      {live ? "" : " (datos de demostración)"}.{" "}
+      <span className="num font-semibold text-ink">{COUNT.format(metrics.open)}</span> todavía reciben ofertas
+      {metrics.closingSoon ? (
+        <>
+          {" "}
+          y <span className="num font-semibold text-due">{COUNT.format(metrics.closingSoon)}</span> cierran en menos de 48 horas
+        </>
+      ) : null}
+      .
+    </p>
   );
 }
 
@@ -64,8 +87,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Raw
   const raw = await searchParams;
   const now = new Date();
   const filters = parseTenderFilters(raw, now);
-  const view = parseView(raw);
-  const data = await getDashboardData(filters);
+  const [data, cookieStore] = await Promise.all([getDashboardData(filters), cookies()]);
+  const agendaHidden = cookieStore.get(AGENDA_COOKIE)?.value === AGENDA_HIDDEN;
   const health = assessSyncHealth(data.sync, now, getEnv().SYNC_STALE_AFTER_HOURS);
   const age = formatAge(data.sync.lastSuccessfulAt, now);
   const syncLabel =
@@ -73,142 +96,161 @@ export default async function Home({ searchParams }: { searchParams: Promise<Raw
   const chips = activeFilters(filters, data.options, now);
   const filterCount = chips.filter((chip) => chip.key !== "q").length;
   const windowLabel = `${formatDateRange(filters.publishedFrom, filters.publishedTo)}, hora de Chile`;
+  const window = publicDateWindow(now);
   const total = data.search.total;
   const label = searchLabel(filters.q, chips);
-  const currentSearch = label ? { href: hrefWith(filters, {}, { view }, now), label } : null;
+  const currentSearch = label ? { href: hrefWith(filters, {}, now), label } : null;
   // Inicio de la ventana en hora de Chile (con su horario de verano), como instante UTC.
-  const windowStart = parseChileCompraDate(`${publicDateWindow(now).from}T00:00:00`) ?? now.toISOString();
+  const windowStart = parseChileCompraDate(`${window.from}T00:00:00`) ?? now.toISOString();
+  const copy = MECHANISM_COPY[mechanismOf(filters)];
 
   return (
-    <AppShell mode={data.mode} syncLabel={syncLabel} syncTitle={`Última actualización exitosa: ${formatDateTime(data.sync.lastSuccessfulAt)}`}>
-      <div className="mx-auto w-full max-w-[1320px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
-        <DataNotice mode={data.mode} message={data.errorMessage} incidentId={data.incidentId} />
-        {data.mode === "live" && <SyncBanner health={health} lastSuccessfulAt={data.sync.lastSuccessfulAt} />}
+    <AppShell mode={data.mode} syncLabel={syncLabel} syncTitle={`Última actualización exitosa: ${formatDateTime(data.sync.lastSuccessfulAt)}`}
+      stale={data.mode === "live" && (health.state === "stale" || health.state === "never")}
+    >
+      <section aria-labelledby="titulo-portada" className="border-b border-rule bg-white">
+        <div className="mx-auto max-w-[1440px] px-4 pb-6 pt-6 sm:px-6 lg:px-8 lg:pt-9">
+          <DataNotice mode={data.mode} message={data.errorMessage} incidentId={data.incidentId} />
+          {data.mode === "live" && <SyncBanner health={health} lastSuccessfulAt={data.sync.lastSuccessfulAt} />}
 
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold tracking-[-0.025em] text-slate-950">Licitaciones de los últimos 7 días</h1>
-            <p className="mt-1 text-sm text-slate-600">Publicadas del {windowLabel}.</p>
+          <MechanismSwitch filters={filters} facets={data.facets} now={now} />
+          <h1
+            id="titulo-portada"
+            className="balance mt-6 text-[34px] font-extrabold leading-[0.95] tracking-[-0.02em] text-ink [font-stretch:82%] sm:text-[44px] lg:text-[52px]"
+          >
+            {copy.title}
+          </h1>
+          <WindowSummary metrics={data.metrics} windowLabel={formatDateRange(window.from, window.to)} live={data.mode === "live"} />
+
+          <div className="mt-6 flex gap-2">
+            <div role="search" className="flex min-w-0 flex-1 gap-2">
+              <label htmlFor="main-search" className="sr-only">
+                {copy.searchLabel}
+              </label>
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-ink-3" aria-hidden="true" />
+                <input
+                  id="main-search"
+                  name="q"
+                  form={FILTERS_FORM_ID}
+                  type="search"
+                  defaultValue={filters.q}
+                  className="h-14 w-full rounded-md border border-ink/25 bg-white pl-12 pr-4 text-base text-ink outline-none placeholder:text-ink-3 hover:border-ink/45 focus-visible:border-stamp focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-stamp/25 sm:text-lg md:pr-12"
+                  placeholder="Servicio, producto, organismo o código"
+                  maxLength={120}
+                  enterKeyHint="search"
+                  aria-describedby="ayuda-busqueda"
+                />
+                <kbd
+                  className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border border-rule bg-paper px-2 py-0.5 text-xs text-ink-2 md:block"
+                  aria-hidden="true"
+                >
+                  /
+                </kbd>
+              </div>
+              <Button type="submit" form={FILTERS_FORM_ID} className="h-14 min-h-14 w-14 px-0 text-base sm:w-auto sm:px-6">
+                <Search className="size-5 sm:hidden" aria-hidden="true" />
+                <span className="sr-only sm:not-sr-only">Buscar</span>
+              </Button>
+            </div>
+            <button
+              type="button"
+              popoverTarget={FILTERS_PANEL_ID}
+              className="relative inline-flex h-14 min-w-14 shrink-0 items-center justify-center gap-2 rounded-md border border-rule bg-white px-3 text-sm font-semibold text-ink hover:border-ink-3 lg:hidden"
+            >
+              <SlidersHorizontal className="size-5" aria-hidden="true" />
+              <span className="sr-only sm:not-sr-only">Filtros</span>
+              {filterCount > 0 && (
+                <span className="num absolute -right-1.5 -top-1.5 rounded-full bg-stamp px-1.5 text-xs leading-5 text-white sm:static sm:rounded">
+                  {filterCount}
+                  <span className="sr-only"> activos</span>
+                </span>
+              )}
+            </button>
           </div>
-          {data.mode === "live" && (
-            <p className="text-xs text-slate-600" title={formatDateTime(data.sync.lastSuccessfulAt)}>
-              Datos actualizados {age ?? "—"}
-            </p>
+          <p id="ayuda-busqueda" className="mt-2 hidden text-xs text-ink-2 sm:block">
+            Usa comillas para una frase exacta y un guion para excluir: <span className="font-medium text-ink">&quot;aseo industrial&quot; -arriendo</span>
+          </p>
+
+          <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <Shortcuts filters={filters} now={now} />
+            <div className="flex flex-col gap-1 lg:items-end">
+              {!filters.seenAfter && <LastVisitLink baseHref={hrefWith(filters, { desde: null }, now)} windowStart={windowStart} />}
+              <RecentSearches current={currentSearch} />
+            </div>
+          </div>
+
+          {data.facets && (
+            <div className="mt-7">
+              <ClosingAgenda days={data.facets.closingDays} later={data.facets.closingLater} filters={filters} now={now} collapsed={agendaHidden} />
+            </div>
           )}
         </div>
+      </section>
 
-        <div className="mt-5 grid gap-2 sm:flex">
-          <div role="search" className="flex min-w-0 flex-1 gap-2">
-            <label htmlFor="main-search" className="sr-only">
-              Buscar licitaciones
-            </label>
-            <div className="relative min-w-0 flex-1">
-              <Search className="pointer-events-none absolute left-3 top-3 size-5 text-slate-500" aria-hidden="true" />
-              <Input
-                id="main-search"
-                name="q"
-                form={FILTERS_FORM_ID}
-                type="search"
-                defaultValue={filters.q}
-                className="h-11 pl-10 text-base lg:h-11"
-                placeholder="Busca por servicio, producto, organismo o palabra clave"
-                maxLength={120}
-                enterKeyHint="search"
-              />
-            </div>
-            <Button type="submit" form={FILTERS_FORM_ID} size="lg">
-              Buscar
-            </Button>
-          </div>
-          <button
-            type="button"
-            popoverTarget={FILTERS_PANEL_ID}
-            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 lg:hidden"
-          >
-            <SlidersHorizontal className="size-4" aria-hidden="true" />
-            Filtros
-            {filterCount > 0 && (
-              <span className="num rounded bg-slate-950 px-1.5 text-xs text-white">
-                {filterCount}
-                <span className="sr-only"> activos</span>
-              </span>
-            )}
-          </button>
-        </div>
-        <Shortcuts filters={filters} view={view} now={now} />
-        {!filters.seenAfter && <LastVisitLink baseHref={hrefWith(filters, { desde: null }, { view }, now)} windowStart={windowStart} />}
-        <RecentSearches current={currentSearch} />
+      <div className="mx-auto grid max-w-[1440px] grid-cols-[minmax(0,1fr)] items-start gap-6 px-0 py-6 sm:px-6 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-8 lg:px-8 lg:py-8">
+        <FiltersPanel filters={filters} options={data.options} facets={data.facets} now={now} />
 
-        <div className="mt-5">
-          <MetricsStrip metrics={data.metrics} windowLabel={windowLabel} />
-        </div>
-
-        <div className="mt-6 grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[288px_minmax(0,1fr)] lg:gap-6">
-          <FiltersPanel filters={filters} options={data.options} view={view} />
-          <section aria-labelledby="results-heading" className="min-w-0">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <h2 id="results-heading" className="num text-base font-semibold text-slate-950" aria-live="polite">
-                {plural(total, "licitación encontrada", "licitaciones encontradas")}
+        <section aria-labelledby="results-heading" className="min-w-0">
+          <div className="mb-3 flex flex-wrap items-end justify-between gap-3 px-4 sm:px-0">
+            <div>
+              <h2 id="results-heading" className="num text-xl font-bold tracking-[-0.01em] text-ink" aria-live="polite">
+                {plural(total, `${copy.one} encontrada`, `${copy.many} encontradas`)}
               </h2>
-              <div className="flex flex-wrap items-center gap-2">
-                <SortMenu filters={filters} view={view} />
-                <ViewControls filters={filters} view={view} />
-                {total > 0 && <SearchTools filters={filters} total={total} />}
-              </div>
+              <p className="mt-0.5 text-sm text-ink-2">Publicadas del {windowLabel}.</p>
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <SortMenu filters={filters} />
+              <PageSizeControl filters={filters} />
+              {total > 0 && <SearchTools filters={filters} total={total} />}
+            </div>
+          </div>
 
-            {chips.length > 0 && (
-              <div className="mb-4 flex flex-wrap items-center gap-2">
-                <h3 className="sr-only">Filtros activos</h3>
-                <ul className="flex flex-wrap gap-2">
-                  {chips.map((chip) => (
-                    <li key={chip.key}>
-                      <Link
-                        href={hrefWith(filters, chip.remove, { view }) as Route}
-                        className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 lg:min-h-8"
-                      >
-                        <span className="text-slate-600">{chip.label}:</span>
-                        <span className="max-w-[16rem] truncate font-medium">{chip.value}</span>
-                        <X className="size-3.5 text-slate-500" aria-hidden="true" />
-                        <span className="sr-only">(quitar filtro)</span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-                <Link
-                  href="/"
-                  className="inline-flex min-h-11 items-center rounded px-1 text-sm font-medium text-teal-800 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 lg:min-h-8"
-                >
-                  Limpiar todo
+          {chips.length > 0 && (
+            <div className="mb-3 flex flex-wrap items-center gap-2 px-4 sm:px-0">
+              <h3 className="sr-only">Filtros activos</h3>
+              <ul className="flex flex-wrap gap-1.5">
+                {chips.map((chip) => (
+                  <li key={chip.key}>
+                    <Link
+                      href={hrefWith(filters, chip.remove) as Route}
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-stamp/30 bg-stamp-tint px-2.5 text-sm text-stamp-strong hover:border-stamp lg:min-h-8"
+                    >
+                      <span className="text-stamp-strong/80">{chip.label}:</span>
+                      <span className="max-w-[16rem] truncate font-semibold">{chip.value}</span>
+                      <X className="size-3.5" aria-hidden="true" />
+                      <span className="sr-only">(quitar filtro)</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              <Link href="/" className="inline-flex min-h-11 items-center rounded px-1 text-sm font-medium text-ink-2 underline-offset-4 hover:text-ink hover:underline lg:min-h-8">
+                Limpiar todo
+              </Link>
+            </div>
+          )}
+
+          {data.search.items.length > 0 ? (
+            <TenderList items={data.search.items} now={now} />
+          ) : (
+            <div className="mx-4 rounded-lg border border-dashed border-rule bg-white px-6 py-14 text-center sm:mx-0">
+              <h3 className="text-lg font-semibold text-ink">{copy.empty}</h3>
+              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-ink-2">
+                {filters.page > 1 && total > 0
+                  ? "Esta página ya no tiene resultados. Vuelve a la primera página."
+                  : "Prueba con palabras más generales o quita un filtro. La búsqueda siempre se limita a lo publicado en los últimos 7 días."}
+              </p>
+              {chips.length > 0 && (
+                <Link href="/" className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-stamp underline-offset-4 hover:underline">
+                  Quitar todos los filtros
                 </Link>
-              </div>
-            )}
-
-            {data.search.items.length > 0 ? (
-              view === "tabla" ? (
-                <TenderTable items={data.search.items} now={now} />
-              ) : (
-                <TenderList items={data.search.items} now={now} />
-              )
-            ) : (
-              <div className="rounded-lg border border-dashed border-slate-300 px-6 py-14 text-center">
-                <h3 className="text-lg font-semibold text-slate-950">No encontramos licitaciones</h3>
-                <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-slate-600">
-                  {filters.page > 1 && total > 0
-                    ? "Esta página ya no tiene resultados. Vuelve a la primera página."
-                    : "Prueba con términos más generales o quita algún filtro. La búsqueda siempre se limita a publicaciones de los últimos 7 días."}
-                </p>
-                {chips.length > 0 && (
-                  <Link href="/" className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-teal-800 underline-offset-4 hover:underline">
-                    Limpiar todos los filtros
-                  </Link>
-                )}
-              </div>
-            )}
-            <Pagination filters={filters} total={total} view={view} />
-          </section>
-        </div>
-        <SourceFooter />
+              )}
+            </div>
+          )}
+          <div className="px-4 sm:px-0">
+            <Pagination filters={filters} total={total} />
+          </div>
+        </section>
       </div>
     </AppShell>
   );

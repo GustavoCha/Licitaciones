@@ -1,6 +1,6 @@
 # Resultados de pruebas · Fases 0 y 1
 
-Fecha: 21-dic-2026. Todos los números de este documento salen de ejecuciones reales. Lo que no se ejecutó está en "No verificado".
+Fechas: 21 y 22-dic-2026. Todos los números de este documento salen de ejecuciones reales. Lo que no se ejecutó está en "No verificado".
 
 ## Entorno
 
@@ -22,7 +22,119 @@ Fecha: 21-dic-2026. Todos los números de este documento salen de ejecuciones re
 - Las pruebas de base de datos usan PGlite (PostgreSQL en memoria) con las migraciones reales del repositorio. No se usó Docker ni `supabase start`.
 - Supabase real: PostgreSQL 17.12 (us-east-1), al que se accede con el pooler de sesión.
 
-## Puerta de calidad final
+## Compra Ágil y selector "Tipo de compra" (22-dic-2026)
+
+Puerta completa sobre el árbol local, que incluye el rediseño, Compra Ágil y "Ver más" en las facetas:
+
+| Paso | Comando | Resultado |
+| --- | --- | --- |
+| Lint | `npm run lint` | ✅ 0 errores y 0 warnings |
+| Tipos | `npm run typecheck` | ✅ sin errores |
+| Pruebas | `npm test` | ✅ **215/215** en 18 archivos: 159 unitarias y 56 de base de datos |
+| Build | `npm run build` | ✅ 18 rutas |
+| Auditoría | `npm audit --omit=dev` | ✅ 0 vulnerabilidades |
+| E2E | Playwright, escritorio y móvil, 4 workers | ✅ **62 aprobadas, 2 omitidas** (32 pruebas × 2 proyectos); las omitidas son las mismas de antes |
+
+Pruebas nuevas:
+
+- **Normalizador y cliente v2** (`tests/unit/compra-agil.test.ts`, 21), con fixtures ficticios en `tests/fixtures/chilecompra/compra-agil-*.json`:
+  - las fechas con "Z" se leen como hora de Chile, también en el cambio de horario;
+  - región por código, estados y monto ≤ 0 como `NULL`;
+  - descripción igual al nombre como `NULL`;
+  - clase UNSPSC;
+  - no se guardan proveedores ni RUT, aunque vengan en la respuesta;
+  - `NOK`, 403 y 404;
+  - el ticket va en el header y nunca en la URL ni en los errores;
+  - ante un 429 espera al menos 60 s y reintenta una vez;
+  - reintenta un 503.
+- **Plan de sincronización** (`tests/unit/compra-agil-plan.test.ts`, 8):
+  - foto inicial sin cursor o con un cursor de más de 72 h;
+  - incremental con solape;
+  - foto diaria;
+  - partición de ventanas grandes;
+  - prioridad del detalle: sin detalle primero, luego las que cierran más tarde, sin las abandonadas ni las que están en espera.
+- **Base de datos** (`tests/db/compra-agil.test.ts`, 9):
+  - el mecanismo se deriva del código;
+  - la búsqueda pública sin `p_mechanism` devuelve sólo licitaciones;
+  - las facetas cuentan cada mecanismo sin su propio filtro y su total calza con la búsqueda;
+  - las métricas van por mecanismo;
+  - `mark_vanished_tenders` no toca compras ágiles;
+  - la URL del buscador sólo se acepta para códigos `-COTaa`;
+  - la retención no toca licitaciones;
+  - `get_sync_status` ignora las ejecuciones de Compra Ágil y `sync_runs.source` rechaza otros valores;
+  - `anon` no lee `source_cursors` ni ejecuta la limpieza.
+- **Unitarias de interfaz:** `?mecanismo=` en la URL y en el modo demo (5).
+- **E2E:**
+  - el selector "Tipo de compra" suma los conteos, cambia entre las tres opciones y es el primer grupo del panel, también en móvil;
+  - "Tipo de licitación" se oculta con compras ágiles;
+  - la búsqueda conserva `mecanismo=todas`;
+  - la ficha de una compra ágil muestra monto disponible, entrega y segundo llamado;
+  - "Ver más" de regiones deja el botón al final de la lista y "Ver menos" vuelve a 6.
+
+Ajustes durante la puerta:
+
+- El build falló por un tipo en una prueba unitaria: un arreglo literal se infería como unión. Se anotó el tipo.
+- La prueba E2E de la faceta de región buscaba Valparaíso, que ahora puede quedar tras "Ver más" porque la lista plegada muestra 6 regiones. La prueba abre la lista primero. No es un defecto de la aplicación.
+
+### Contra la API y la base reales
+
+- **Lectura sin escribir** (`npm run sync:compra-agil -- --dry-run`):
+  - 293 compras ágiles leídas, 0 inválidas;
+  - todas las regiones y todos los estados se reconocieron;
+  - los detalles reales se normalizaron sin datos de proveedores.
+- **Migración 0007** aplicada en Supabase. Las 3.286 filas existentes quedaron como `licitacion`.
+- **Compatibilidad** con la clave publicable:
+  - las llamadas del frontend desplegado, sin `p_mechanism`, siguen respondiendo (búsqueda con 719 resultados, facetas, exportación, métricas y estado);
+  - `todas` y `compra_agil` filtran;
+  - `anon` recibe 401 en `cleanup_compras_agiles` y en `source_cursors`.
+- **Prueba de escritura real.** Con el candado del ETL tomado y los parámetros `--max-pages=6 --max-details=25 --budget=40`:
+  - se insertaron 300 compras ágiles;
+  - 9 detalles quedaron completos;
+  - 1 detalle falló por 429.
+- **Limpieza.** Se borraron las 300 filas, el cursor y las categorías de marcador, y se liberó el candado. La base volvió a 3.286 licitaciones. La fila de `sync_runs` con `source = 'compra_agil'` se conservó, porque registra 18 solicitudes del día.
+- **Límite de ráfaga de la v2:**
+  - tras ~18 solicitudes seguidas con 1 s de separación, la API respondió 429 y se recuperó en menos de un minuto;
+  - 25 solicitudes con ~7 s efectivos de separación respondieron todas 200;
+  - de ahí salen la espera de 3 s, el reintento único tras 60–120 s y el presupuesto de 250 por run.
+- **Revisión visual con datos reales** (`next dev`): portada con Licitaciones, Compras ágiles y Todas, ficha de una compra ágil, y portada y filtros en móvil. En móvil, `scrollWidth` es igual al ancho de la ventana, sin desborde horizontal.
+
+## Rediseño de la interfaz (21-dic-2026)
+
+Puerta completa sobre el árbol del rediseño (después de la de las Fases 0 y 1, que sigue más abajo):
+
+| Paso | Comando | Resultado |
+| --- | --- | --- |
+| Lint | `npm run lint` | ✅ 0 errores y 0 warnings |
+| Tipos | `npm run typecheck` | ✅ sin errores |
+| Pruebas | `npm test` | ✅ **172/172** en 15 archivos: 125 unitarias y 47 de base de datos |
+| Build | `npm run build` | ✅ 18 rutas; nuevas: `/(.)licitaciones/[codigo]` y `/api/seguidas/calendario` |
+| Auditoría | `npm audit --omit=dev --audit-level=high` | ✅ 0 vulnerabilidades |
+| E2E | Playwright, escritorio y móvil, 4 workers | ✅ **56 aprobadas, 2 omitidas** (29 pruebas × 2 proyectos). Antes de los ajustes del 22-dic: 52 y 2, en dos corridas |
+
+Las 2 omitidas son intencionales: F-6 (44 px) sólo corre en móvil y el atajo `/` sólo en escritorio.
+
+Pruebas nuevas o cambiadas:
+
+- **Base de datos** (`tests/db/facets.test.ts`, 5): el total de `search_facets` es igual al de la búsqueda con varios filtros; cada faceta se cuenta sin su propio filtro (incluida la comuna al contar regiones); etiquetas de área; la agenda tiene 14 días desde la fecha de Chile y el conteo de un día calza con el listado filtrado por ese día; `anon` no puede ejecutar `private.tender_matches` y `search_facets` es `SECURITY DEFINER` con `search_path` vacío.
+- **Unitarias**: `facetsDemo` (3), `followedCalendar`, `deadlineParts`, `closingCountdown`, `describeDateKey`, `regionShortName` y los nuevos textos de tipo.
+- **E2E** (`tests/e2e/redesign.spec.ts` y ajustes en `home` y `phase1`):
+  - un día de la agenda filtra por cierre y su conteo calza con el listado;
+  - la faceta de región se elige y se quita sin perder otros filtros, también en móvil;
+  - la vista rápida se abre desde el listado, Esc vuelve a la búsqueda y la recarga muestra la ficha completa;
+  - Seguidas: cambiar de etapa, nota que sobrevive a la recarga y enlace al calendario;
+  - `/api/seguidas/calendario` valida códigos (400) y entrega `text/calendar`;
+  - atajo `/` al buscador;
+  - la agenda se oculta, sigue oculta al recargar (cookie) y se vuelve a mostrar;
+  - el menú de orden se cierra al hacer clic afuera, con Esc (devuelve el foco) y al elegir una opción;
+  - L-1 ahora prueba 25/50 por página y que un enlace antiguo con `vista=tabla` muestre la lista.
+
+Una prueba de base de datos de la Fase 1 ("filtra por vigencia…") fallaba entre las 21:00 y la medianoche de Chile: su licitación S-7 cerraba "en 3 horas", que a esa hora ya es mañana. El predicado SQL no cambió (es el mismo de 0003); se corrigió la prueba para que S-7 cierre antes de la medianoche de Chile a cualquier hora.
+
+Dos defectos que encontró Playwright y se corrigieron: en móvil la hoja de filtros quedaba abierta tapando los resultados después de elegir una faceta, y el enlace "Saltar al contenido" medía 24 px de alto (ahora 44 px al recibir foco).
+
+Revisión visual con datos reales de Supabase (`next start` local): portada, filtro por día y región, vista rápida, ficha, tablero de seguidas con etapa y nota, metodología, y portada y filtros en móvil.
+
+## Puerta de calidad final (Fases 0 y 1)
 
 Ejecutada en secuencia sobre el árbol de trabajo final, con un script en el scratchpad local:
 
@@ -175,8 +287,10 @@ Con ellas se encontraron y corrigieron tres problemas:
 - **CI en GitHub y Dependabot.** El código se subió a `main`; el resultado del CI se revisa en GitHub Actions y Dependabot abre sus PR el lunes siguiente.
 - **`/api/revalidate` con secreto real contra producción.** Localmente se probó el 404 sin secreto. La comparación con `timingSafeEqual` está revisada en el código, pero no tiene una prueba automática con secreto.
 - **Lighthouse.** No se volvió a medir. Las cifras antiguas del README eran de la versión anterior y se retiraron.
-- **Altura de 44 px en la vista tabla.** La prueba F-6 recorre sólo la vista tarjetas.
 - **Paginación E2E con varias páginas.** El modo demo tiene 8 licitaciones; la paginación está cubierta por `url.test.ts` y `search-params.test.ts`.
 - **Búsquedas recientes y "Copiar enlace" (UX-8).** No tienen una prueba E2E propia.
 - **`EXPLAIN (ANALYZE, BUFFERS)` con volumen real.** Con PGlite sólo se comprobó que la búsqueda usa el índice GIN.
 - **Prueba de humo de Modular (B-10).** No hay un código conocido.
+- **Enlace oficial de Compra Ágil.** `https://buscador.mercadopublico.cl/ficha?code=<código>` responde 403 a clientes automáticos, así que falta abrirlo en un navegador.
+- **Sincronización completa de Compra Ágil.** La foto inicial (~83 páginas) y el incremental por cursor sólo se probaron con unitarias y con la escritura acotada a 6 páginas. No se cargan compras ágiles en producción antes de subir el filtro del ETL v1 (ver [DEPLOYMENT_CHECKLIST.md](DEPLOYMENT_CHECKLIST.md#7-compra-ágil)).
+- **Si la v2 comparte la cuota diaria con la v1.** No se pudo confirmar. El ETL suma ambas fuentes contra `SYNC_DAILY_REQUEST_CAP`.

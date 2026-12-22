@@ -4,10 +4,12 @@ import { formatDateTime } from "@/lib/time";
 import type { RecentEvent } from "@/lib/types";
 
 const TONE: Record<string, string> = {
-  revoked: "bg-red-50 text-red-900 ring-1 ring-inset ring-red-200",
-  awarded: "bg-slate-100 text-slate-800 ring-1 ring-inset ring-slate-300",
+  revoked: "bg-due-tint text-due",
+  awarded: "bg-paper text-ink-2 ring-1 ring-inset ring-rule",
+  closing_extended: "bg-soon-tint text-soon",
+  closing_changed: "bg-soon-tint text-soon",
 };
-const DEFAULT_TONE = "bg-sky-50 text-sky-900 ring-1 ring-inset ring-sky-200";
+const DEFAULT_TONE = "bg-paper text-ink ring-1 ring-inset ring-rule";
 
 /** Cambios de los últimos 7 días (B-5): plazo extendido, cambio de estado, adjudicación, etc. */
 export function EventBadges({ events }: { events: RecentEvent[] | undefined }) {

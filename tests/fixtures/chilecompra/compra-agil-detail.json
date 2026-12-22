@@ -1,0 +1,64 @@
+{
+  "success": "OK",
+  "trace": null,
+  "payload": {
+    "codigo": "9001-101-COT26",
+    "nombre": "3 ESCRITORIOS CON INSTALACION ",
+    "descripcion": "3 ESCRITORIOS CON INSTALACION, SE ADJUNTA ARCHIVO CON ESPECIFICACIONES",
+    "estado": { "id_estado": 2, "codigo": "publicada", "glosa": "Publicada" },
+    "convocatoria": {
+      "estado_convocatoria": 1,
+      "descripcion": "Primer llamado",
+      "fecha_cierre_primer_llamado": "2026-12-23 10:30",
+      "fecha_cierre_segundo_llamado": "2026-12-24 10:50"
+    },
+    "fechas": {
+      "fecha_publicacion": "2026-12-22 10:09",
+      "fecha_cierre": "2026-12-23 10:30",
+      "fecha_ultimo_cambio": "2026-12-22 10:10",
+      "fecha_cancelacion": null
+    },
+    "entrega": { "direccion_entrega": "AVENIDA DE PRUEBA 123", "plazo_entrega_dias": 2 },
+    "documentos": [{ "id": 1000001, "nombre": "Terminos de referencia.pdf" }],
+    "presupuesto": {
+      "tipo_presupuesto": "Estimado",
+      "moneda": "CLP",
+      "presupuesto_estimado": 240000,
+      "monto_disponible": 240000,
+      "monto_disponible_clp": 240000,
+      "valor_cambio_moneda": null,
+      "fecha_cambio_moneda": null
+    },
+    "id_orden_compra": null,
+    "institucion": {
+      "organismo_comprador": "MUNICIPALIDAD DE PRUEBA",
+      "rut": "60.000.000-0",
+      "unidad_compra": "DEPARTAMENTO DE ADQUISICIONES",
+      "region": 13,
+      "nombre_region": "Región Metropolitana de Santiago"
+    },
+    "productos_solicitados": [
+      {
+        "codigo_producto": 56101703,
+        "nombre": "Escritorios",
+        "descripcion": "ESCRITORIO CON INSTALACION",
+        "cantidad": 3,
+        "unidad_medida": "EA"
+      },
+      {
+        "codigo_producto": "5610",
+        "nombre": "Sillas",
+        "descripcion": null,
+        "cantidad": "2",
+        "unidad_medida": null
+      }
+    ],
+    "proveedores_cotizando": [
+      { "rut_proveedor": "11.111.111-1", "razon_social": "PERSONA DE PRUEBA", "monto_ofertado": 230000 }
+    ],
+    "resumen": { "multa_sancion": 1, "total_ofertas_recibidas": 1, "total_demandas": 0 },
+    "motivos": { "motivo_cancelacion": null, "motivo_desierta": null },
+    "flags": { "considera_requisitos_medioambientales": true, "considera_requisitos_impacto_social_economico": true }
+  },
+  "errors": null
+}

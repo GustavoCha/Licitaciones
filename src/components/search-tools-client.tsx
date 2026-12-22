@@ -39,17 +39,17 @@ export function RecentSearches({ current }: { current: SavedSearch | null }) {
   const others = searches.filter((item) => item.href !== current?.href);
   if (!others.length) return null;
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-      <span className="inline-flex items-center gap-1 text-slate-600">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+      <span className="inline-flex items-center gap-1.5 text-ink-2">
         <Clock className="size-4" aria-hidden="true" />
-        Recientes:
+        Búsquedas recientes
       </span>
       <ul className="flex flex-wrap gap-1.5">
         {others.map((item) => (
           <li key={item.href}>
             <Link
               href={item.href as Route}
-              className="inline-flex min-h-11 max-w-[14rem] items-center truncate rounded px-2 text-teal-800 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 lg:min-h-8"
+              className="inline-flex min-h-11 max-w-[16rem] items-center truncate rounded px-1.5 font-medium text-stamp underline-offset-4 hover:underline lg:min-h-8"
             >
               {item.label}
             </Link>
@@ -59,7 +59,7 @@ export function RecentSearches({ current }: { current: SavedSearch | null }) {
       <button
         type="button"
         onClick={forgetSearches}
-        className="inline-flex min-h-11 items-center rounded px-2 text-xs text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 lg:min-h-8"
+        className="inline-flex min-h-11 items-center rounded px-1.5 text-xs text-ink-2 hover:text-ink hover:underline lg:min-h-8"
       >
         Borrar historial
       </button>
@@ -79,11 +79,11 @@ export function LastVisitLink({ baseHref, windowStart }: { baseHref: string; win
   const separator = baseHref.includes("?") ? "&" : "?";
   const href = `${baseHref}${separator}desde=${encodeURIComponent(rounded.toISOString())}`;
   return (
-    <p className="mt-3 flex items-center gap-2 text-sm text-slate-700">
-      <Sparkles className="size-4 text-teal-700" aria-hidden="true" />
+    <p className="flex items-center gap-2 text-sm text-ink">
+      <Sparkles className="size-4 text-stamp" aria-hidden="true" />
       <Link
         href={href as Route}
-        className="inline-flex min-h-11 items-center font-semibold text-teal-800 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 lg:min-h-8"
+        className="inline-flex min-h-11 items-center font-semibold text-stamp underline-offset-4 hover:underline lg:min-h-8"
       >
         Ver lo nuevo desde tu última visita ({formatDateTime(previous)})
       </Link>

@@ -95,6 +95,74 @@ const searchesStore = createJsonStore(
   EMPTY_SEARCHES,
 );
 
+/** Etapa de trabajo de cada licitación seguida (tablero de postulación). */
+export const STAGES = ["revisar", "preparando", "enviada"] as const;
+export type Stage = (typeof STAGES)[number];
+export const NOTE_LIMIT = 280;
+
+type CodeMap<T> = Record<string, T>;
+const EMPTY_STAGES: CodeMap<Stage> = {};
+const EMPTY_NOTES: CodeMap<string> = {};
+
+function codeMap<T>(valid: (value: unknown) => value is T, limit: number) {
+  return (value: unknown): CodeMap<T> => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter((entry): entry is [string, T] => CODE.test(entry[0]) && valid(entry[1]))
+      .slice(0, limit);
+    return Object.fromEntries(entries);
+  };
+}
+
+const stagesStore = createJsonStore(
+  "licitafoco:etapas",
+  codeMap((value): value is Stage => STAGES.includes(value as Stage), FOLLOW_LIMIT),
+  EMPTY_STAGES,
+);
+const notesStore = createJsonStore(
+  "licitafoco:notas",
+  codeMap((value): value is string => typeof value === "string" && value.length <= NOTE_LIMIT, FOLLOW_LIMIT),
+  EMPTY_NOTES,
+);
+
+export function useStages(): CodeMap<Stage> {
+  return useSyncExternalStore(stagesStore.subscribe, stagesStore.read, stagesStore.getServerSnapshot);
+}
+
+export function setStage(code: string, stage: Stage) {
+  const current = { ...stagesStore.read() };
+  if (stage === "revisar") delete current[code];
+  else current[code] = stage;
+  stagesStore.write(current);
+}
+
+export function useNotes(): CodeMap<string> {
+  return useSyncExternalStore(notesStore.subscribe, notesStore.read, notesStore.getServerSnapshot);
+}
+
+export function setNote(code: string, text: string) {
+  const current = { ...notesStore.read() };
+  const clean = text.slice(0, NOTE_LIMIT);
+  if (clean.trim()) current[code] = clean;
+  else delete current[code];
+  notesStore.write(current);
+}
+
+function forgetWork(code: string) {
+  const stages = stagesStore.read();
+  if (code in stages) {
+    const next = { ...stages };
+    delete next[code];
+    stagesStore.write(next);
+  }
+  const notes = notesStore.read();
+  if (code in notes) {
+    const next = { ...notes };
+    delete next[code];
+    notesStore.write(next);
+  }
+}
+
 export function useFollowed(): string[] {
   return useSyncExternalStore(followedStore.subscribe, followedStore.read, followedStore.getServerSnapshot);
 }
@@ -104,6 +172,7 @@ export function toggleFollowed(code: string): boolean {
   const current = followedStore.read();
   if (current.includes(code)) {
     followedStore.write(current.filter((item) => item !== code));
+    forgetWork(code);
     return true;
   }
   if (current.length >= FOLLOW_LIMIT) return false;

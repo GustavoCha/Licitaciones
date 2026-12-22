@@ -1,0 +1,6 @@
+{
+  "success": "NOK",
+  "trace": null,
+  "payload": null,
+  "errors": [{ "codigo": "400", "mensaje": "tamano_pagina debe estar entre 10 y 50", "detalle": null }]
+}

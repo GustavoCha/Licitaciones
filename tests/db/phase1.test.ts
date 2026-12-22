@@ -261,11 +261,15 @@ describe("búsqueda en español (D-9, D-10, Q-1 a Q-3)", () => {
       description: "Incluye limpieza de vidrios en altura",
       items: [item("1", { product_name: "Detergente biodegradable", description: null, category_name: "Detergentes" })],
     });
+    // "Cierran hoy" es hasta la medianoche de Chile: S-7 cierra antes de ella a cualquier hora del día.
+    const { rows: midnight } = await db.query<{ ms: number }>(
+      "select extract(epoch from ((((now() at time zone 'America/Santiago')::date + 1)::timestamp at time zone 'America/Santiago') - now())) * 1000 as ms",
+    );
     await ingest(db, {
       ...base,
       external_code: "S-7",
       title: "Mantención de áreas verdes",
-      closing_at: new Date(Date.now() + 3 * HOUR).toISOString(),
+      closing_at: new Date(Date.now() + Math.min(3 * HOUR, Number(midnight[0]!.ms) / 2)).toISOString(),
     });
     await ingest(db, {
       ...base,
@@ -446,12 +450,14 @@ describe("API pública acotada (G-1, G-6, UX-4, SEO)", () => {
 describe("orden de migraciones", () => {
   it("las migraciones nuevas van después de las aplicadas", () => {
     const files = migrationFiles();
-    expect(files.slice(-5)).toEqual([
+    expect(files.slice(-7)).toEqual([
       "202612210001_phase0_security_and_data_quality.sql",
       "202612210002_change_detection.sql",
       "202612210003_search_and_public_api.sql",
       "202612210004_tender_updated_at.sql",
       "202612210005_search_snippet_source.sql",
+      "202612210006_search_facets.sql",
+      "202612220007_compra_agil.sql",
     ]);
   });
 });

@@ -2,33 +2,27 @@ import Link from "next/link";
 
 import { cn } from "@/lib/utils";
 
+/**
+ * Marca: un visor de enfoque (el "foco") con el punto en violeta timbre. Es la única pieza donde el
+ * violeta no indica acción: identifica la marca y se repite en el favicon.
+ */
 export function LogoMark({ className }: { className?: string }) {
   return (
-    <svg
-      viewBox="0 0 40 40"
-      aria-hidden="true"
-      className={cn("size-9 text-teal-600", className)}
-      fill="none"
-    >
-      <circle cx="20" cy="20" r="16" stroke="currentColor" strokeWidth="2" />
-      <circle cx="20" cy="20" r="9" stroke="currentColor" strokeWidth="2" opacity="0.45" />
-      <path d="M20 4v5M36 20h-5M20 36v-5M4 20h5" stroke="currentColor" strokeWidth="2" />
-      <path d="m25.8 13.7-3.2 8.9-8.9 3.2 3.2-8.9 8.9-3.2Z" fill="currentColor" />
-      <circle cx="20" cy="20" r="2.2" fill="#0F172A" />
+    <svg viewBox="0 0 32 32" aria-hidden="true" className={cn("size-8", className)} fill="none">
+      <rect x="1" y="1" width="30" height="30" rx="7" fill="#16233F" />
+      <path d="M9 13V9h4M19 9h4v4M23 19v4h-4M13 23H9v-4" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="16" cy="16" r="3.4" fill="#B48AD8" />
     </svg>
   );
 }
 
 export function Logo({ compact = false }: { compact?: boolean }) {
   return (
-    <Link href="/" className="inline-flex min-h-11 items-center gap-3 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600">
+    <Link href="/" className="inline-flex min-h-11 shrink-0 items-center gap-2.5 rounded-md" aria-label="LicitaFoco, ir al inicio">
       <LogoMark />
-      {!compact && (
-        <span>
-          <span className="block text-[17px] font-bold tracking-[-0.02em] text-slate-950">LicitaFoco</span>
-          <span className="block text-xs text-slate-600">Oportunidades públicas</span>
-        </span>
-      )}
+      <span className={cn("text-[19px] font-extrabold tracking-[-0.02em] text-ink [font-stretch:88%]", compact && "sr-only sm:not-sr-only")}>
+        LicitaFoco
+      </span>
     </Link>
   );
 }

@@ -1,6 +1,6 @@
 # Decisiones de producto pendientes
 
-Ninguna de estas decisiones se implementó. Cada una cambia una regla de AGENTS.md, agrega un servicio externo o guarda datos que hoy no se guardan, y por eso necesita la aprobación del dueño del producto. Para cada una se indica qué deja preparado la Fase 1, para que decidir no obligue a rehacer trabajo.
+Salvo la 2, que el dueño del producto resolvió el 22-dic-2026, ninguna de estas decisiones se implementó. Cada una cambia una regla de AGENTS.md, agrega un servicio externo o guarda datos que hoy no se guardan, y por eso necesita la aprobación del dueño del producto. Para cada una se indica qué deja preparado la Fase 1, para que decidir no obligue a rehacer trabajo.
 
 Origen: §4, §5 y §9 del [recon](recon-2026-12-21.md). Estado de cada hallazgo: [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 
@@ -9,7 +9,7 @@ Origen: §4, §5 y §9 del [recon](recon-2026-12-21.md). Estado de cada hallazgo
 | # | Decisión | Recomendación | Bloquea |
 | --- | --- | --- | --- |
 | 1 | Ventana pública "abiertas + publicadas en 7 días" | Adoptarla | F-9, G-1 (las seguidas vencen) |
-| 2 | Compra Ágil v2 como producto aparte | Medir primero la cuota; después decidir | B-7 |
+| 2 | Compra Ágil v2 | **Resuelta (22-dic-2026):** selector Licitaciones / Compras ágiles / Todas | — |
 | 3 | Retención e histórico de adjudicaciones | Sólo agregados, con respaldo | Fichas de organismo, competencia |
 | 4 | Fuente de tipo de cambio (UF, UTM, USD, EUR) | Banco Central o CMF | D-11 (comparar entre monedas), F-5 (equivalencia en CLP) |
 | 5 | OCDS, Plan Anual de Compras y Convenio Marco | Empezar por OCDS en agregado | B-7 |
@@ -64,6 +64,14 @@ Además, una licitación seguida desaparece a los 7 días aunque siga abierta.
 2. Si se aprueba, guardar en una tabla aparte (`quick_purchases`), con su propia ventana y su propia sección en la interfaz. Nunca mezclar con licitaciones.
 
 **Lo que ya está listo.** Los errores tipados (`errors.ts`) y la cola de reintentos sirven también para otra fuente. El adaptador por fuente (B-7) queda pendiente de esta decisión.
+
+**Resolución (22-dic-2026).** El dueño del producto pidió separar "Licitaciones, compras ágiles o todas", y que ese sea el filtro más importante de la página. Lo implementado se aparta de la recomendación anterior en un punto:
+
+- **Misma tabla, mecanismo explícito.** Las compras ágiles van en `public.tenders`, con la columna generada `mechanism` en vez de una tabla `quick_purchases`. La opción "Todas" necesita una sola búsqueda, un solo orden y una sola paginación sobre ambos mecanismos. Con dos tablas habría que duplicar la búsqueda, las facetas, la agenda, la ficha, Seguidas y la exportación.
+- **Sin mezclar por defecto.** Todas las RPC usan `p_mechanism = 'licitacion'` si no se indica otro valor. La portada abre en "Licitaciones" y sólo junta ambos mecanismos cuando se elige "Todas". Cada fila de compra ágil lleva la marca "Compra Ágil".
+- **Cuota.** No se confirmó si la v2 comparte las 10.000 solicitudes diarias con la v1. El ETL supone que sí: `SYNC_DAILY_REQUEST_CAP=9000` suma las solicitudes de ambas fuentes desde la medianoche de Chile.
+
+Detalle técnico en la decisión I y en [MIGRATIONS.md](MIGRATIONS.md) (202612220007).
 
 ## 3. Retención e histórico
 
@@ -181,6 +189,40 @@ Estas decisiones se tomaron para no bloquear la Fase 1. Se registran aquí para 
 - **Qué se hizo.** Se mantuvo el botón "Aplicar filtros".
 - **Por qué.** Con sugerencias bajo demanda y campos de texto, enviar el formulario en cada cambio recargaría la página en cada tecla, y sin JavaScript el formulario igual funciona.
 - **Implementado.** Chips por filtro, "Limpiar todos los filtros" y atajos de un clic (UX-3).
+
+### H. Rediseño de la interfaz (21-dic-2026)
+
+- **Agenda en vez de métricas.** La franja de cuatro números se reemplazó por la agenda de cierres: dice lo mismo (cuántas cierran pronto) y además filtra. Las métricas quedan en una frase bajo el título.
+- **Facetas como enlaces, resto como formulario.** Región, área y tipo se eligen con un toque y muestran conteos; los campos de texto, montos y fechas siguen detrás de "Aplicar filtros" (decisión F). El formulario conserva las facetas con campos ocultos.
+- **Vista rápida con ruta interceptada.** Se eligió sobre un panel con estado propio porque la URL sigue siendo compartible y "Atrás" funciona sin código extra.
+- **Etapas y notas sólo en el navegador.** Igual que las seguidas: no hay cuentas, así que no se guardan en servidor. La nota se limita a 280 caracteres y se borra al dejar de seguir.
+- **Sin vista de tabla** (22-dic-2026). Se quitó a pedido: la lista ya muestra cierre, monto y organismo en una fila, y la tabla duplicaba controles. Reemplaza lo hecho para L-1, que queda sólo como 25/50 por página.
+- **Agenda plegable con cookie.** La preferencia va en una cookie y no en `localStorage` porque el servidor la necesita para no mostrar la agenda y luego plegarla. No identifica a nadie.
+- **Fuera de alcance.** No se agregaron alertas por correo, cuentas ni IA (decisiones 6 y 7).
+
+### I. Compra Ágil (22-dic-2026)
+
+- **Selector principal.**
+  - "Tipo de compra" es un control segmentado sobre el título de la portada y el primer grupo del panel de filtros, en escritorio y en móvil.
+  - Cada opción muestra su conteo con los demás filtros aplicados.
+  - El valor viaja en `?mecanismo=compra-agil|todas`; sin parámetro, son licitaciones. Un código `-COTaa` escrito en la búsqueda abre directamente en compras ágiles.
+  - "Tipo de licitación" (L1, LE, LP…) se oculta con compras ágiles, porque no aplica.
+- **Qué se guarda.**
+  - Todos los campos salen de la respuesta observada de la API v2 y de su guía v3.0 (mayo 2026).
+  - No se guardan los proveedores que cotizan, porque incluyen personas naturales, ni el RUT de la institución.
+  - El código del organismo, la visibilidad del monto y el tipo de licitación quedan `NULL`, porque la v2 no los entrega.
+  - Montos de 0 o menos se guardan como `NULL`.
+- **Fechas.** La v2 entrega hora de Chile aunque el texto termine en "Z"; se interpreta como `America/Santiago`. Los parámetros de consulta se envían con el mismo formato.
+- **Retención propia de 10 días** (`CA_RETENTION_DAYS`). Las compras ágiles son ~2.300 al día y cierran en días, así que con 10 días cubren la ventana pública de 7 sin acumular el volumen de 30 días de las licitaciones.
+- **Prioridad del detalle.**
+  - El listado no trae productos; el detalle sí, a 1 solicitud por compra.
+  - Se piden sólo las abiertas que cierran en más de 30 minutos. Primero van las que no tienen detalle y luego las que cierran más tarde, porque son las que todavía alguien puede cotizar.
+  - Una compra ágil cerrada sin productos muestra "Revisa la ficha oficial" en vez de "Sin área asignada".
+- **Límite de ráfaga de la v2.** Tras ~18 solicitudes seguidas a 1 por segundo, la API respondió 429; se recuperó en menos de un minuto. Por eso:
+  - el ETL espera 3 s entre solicitudes (`CA_REQUEST_INTERVAL_MS`);
+  - ante un 429 espera de 60 a 120 s y reintenta una vez;
+  - usa como máximo 250 solicitudes por ejecución (`CA_REQUEST_BUDGET`).
+- **Enlace oficial sin verificar.** Las compras ágiles enlazan a `https://buscador.mercadopublico.cl/ficha?code=<código>`. Mercado Público responde 403 a clientes automáticos, así que el formato no se pudo comprobar desde aquí y falta abrir uno en un navegador.
 
 ### G. Plataforma Modular (B-10, D-13)
 

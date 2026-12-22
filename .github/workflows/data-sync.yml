@@ -22,7 +22,9 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Licitaciones (~15-20 min) y luego Compra Ágil (~25 min con su presupuesto). Repositorio
+    # público: los minutos de GitHub Actions no tienen costo.
+    timeout-minutes: 55
     env:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
@@ -50,6 +52,14 @@ jobs:
       SYNC_LOCK_TTL_SECONDS: "2400"
       DATA_RETENTION_DAYS: "30"
       SYNC_STUB_RETENTION_DAYS: "14"
+      # Compra Ágil (API v2, mismo ticket). La API responde en ~5-7 s y limita ráfagas con 429:
+      # 3 s entre solicitudes y 250 por ejecución. Techo diario conjunto con licitaciones: 9.000.
+      CA_REQUEST_BUDGET: "250"
+      CA_REQUEST_INTERVAL_MS: "3000"
+      CA_RETENTION_DAYS: "10"
+      CA_OVERLAP_MINUTES: "15"
+      CA_SNAPSHOT_HOURS: "24"
+      SYNC_DAILY_REQUEST_CAP: "9000"
       # Opcional: invalida la caché de la app tras una carga útil (POST /api/revalidate).
       REVALIDATE_SECRET: ${{ secrets.REVALIDATE_SECRET }}
       SITE_URL: ${{ vars.SITE_URL }}
@@ -63,3 +73,8 @@ jobs:
       - name: Sincronizar licitaciones
         shell: bash
         run: npm run sync -- --days "${{ inputs.days || '3' }}"
+      - name: Sincronizar compras ágiles
+        # También corre si falló la de licitaciones (son APIs distintas); no si se canceló.
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: npm run sync:compra-agil

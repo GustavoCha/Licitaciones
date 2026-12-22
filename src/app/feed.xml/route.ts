@@ -1,5 +1,6 @@
 import { getDashboardData } from "@/lib/data";
 import { tendersFeed } from "@/lib/export/feed";
+import { MECHANISM_COPY, mechanismOf } from "@/lib/mechanism";
 import { parseTenderFilters } from "@/lib/search-params";
 import { rawParams, siteUrl } from "@/lib/site";
 import { hrefWith } from "@/lib/url";
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
     siteUrl: base,
     selfUrl: `${base}/feed.xml${url.search}`,
     searchUrl: `${base}${search}`,
-    subtitle: filters.q ? `Búsqueda: ${filters.q}` : "Licitaciones publicadas en los últimos 7 días",
+    subtitle: filters.q ? `Búsqueda: ${filters.q}` : MECHANISM_COPY[mechanismOf(filters)].title,
   });
   return new Response(xml, {
     headers: {

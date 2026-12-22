@@ -2,7 +2,7 @@
 
 **Tu próxima oportunidad comienza aquí.**
 
-LicitaFoco es una aplicación web para explorar licitaciones de Mercado Público publicadas durante los últimos 7 días calendario en `America/Santiago`. El frontend consulta Supabase; la API de ChileCompra sólo se consume desde el proceso de ingesta.
+LicitaFoco es una aplicación web para explorar licitaciones y compras ágiles de Mercado Público publicadas durante los últimos 7 días calendario en `America/Santiago`. El frontend consulta Supabase; la API de ChileCompra sólo se consume desde el proceso de ingesta.
 
 ## Estado del MVP
 
@@ -10,7 +10,9 @@ Incluye:
 
 - **Datos de ChileCompra**:
   - integración real con la API v1 de licitaciones de Mercado Público;
+  - integración real con la API v2 de Compra Ágil, que es incremental por fecha de cambio y no guarda a los proveedores que cotizan;
   - errores tipados (ticket inválido, 10500, límite de tasa, `Codigo 10000`).
+- **Tipo de compra como filtro principal**: un selector sobre el título de la portada cambia entre Licitaciones, Compras ágiles y Todas, con el conteo de cada opción para la búsqueda actual.
 - **Sincronización horaria**:
   - el listado `estado=activas` actualiza estado y cierre de todas las abiertas con una sola solicitud;
   - el detalle se pide sólo si algo cambió o pasaron 72 horas;
@@ -26,9 +28,11 @@ Incluye:
 - **Filtros**:
   - vigencia, monto informado y novedades desde la última visita;
   - sugerencias bajo demanda para organismo, comuna y categoría;
-  - atajos de un clic, chips, vista tabla y 25/50 por página.
-- **Funciones sin cuenta**, guardadas en el navegador: Seguidas, descartadas, búsquedas recientes, enlace para compartir.
-- **Exportaciones**: CSV (máximo 1.000 filas), feed Atom por búsqueda y `.ics` por licitación.
+  - atajos de un clic, chips y 25/50 por página.
+- **Agenda de cierres y facetas**: la portada muestra cuántas licitaciones cierran cada uno de los próximos 14 días y cuántas hay por región, área y tipo para la búsqueda actual; cada barra o faceta es un filtro.
+- **Vista rápida**: desde el listado, la ficha se abre en un panel lateral sin perder la búsqueda; la misma URL recargada es la ficha completa.
+- **Funciones sin cuenta**, guardadas en el navegador: Seguidas como tablero por etapa (por revisar, preparando oferta, oferta enviada) con notas, descartadas, búsquedas recientes y enlace para compartir.
+- **Exportaciones**: CSV (máximo 1.000 filas), feed Atom por búsqueda, `.ics` por licitación y un `.ics` con los plazos de todas las seguidas.
 - **Ficha**: hitos, condiciones, adjudicación sin datos personales, cambios detectados y licitaciones similares.
 - **SEO**: sitemap dinámico, Open Graph por licitación y página [`/metodologia`](src/app/metodologia/page.tsx).
 - **Modo demo** separado y claramente identificado.
@@ -76,6 +80,8 @@ El procedimiento detallado, incluidos GitHub Secrets y Vercel, está en [SETUP.m
 | `npm run sync:initial` | Carga inicial de 7 días |
 | `npm run sync -- --days=3` | Sincronización incremental |
 | `npm run sync -- --resume=<run-id>` | Reanuda los códigos pendientes de un checkpoint |
+| `npm run sync:compra-agil` | Sincronización de compras ágiles: la primera vez toma una foto de las publicadas y después avanza por cursor |
+| `npm run sync:compra-agil -- --dry-run` | Consulta la API v2 y muestra lo que se guardaría, sin escribir |
 | `npm run check` | Lint, tipos, unitarias y build |
 
 ## Flujo de datos
@@ -108,6 +114,7 @@ API Mercado Público ── estado=activas (1 solicitud) ──► estado, cierr
 - **Reintentos.** Los errores repetidos usan espera exponencial de hasta 24 horas.
 - **Errores que detienen el run.** Un `HTTP 429` o un ticket inválido lo detienen limpiamente.
 - **Errores por licitación.** Un `Codigo 10000` (ChileCompra no puede construir ese detalle) se aparta sin gastar más cuota en ese run.
+- **Compras ágiles.** En el mismo workflow, después de las licitaciones, `sync-compra-agil.ts` lee la API v2 por fecha de cambio. Pide el detalle (los productos) sólo de las abiertas y las guarda en la misma tabla, marcadas por su código `-COTaa`. Usa hasta 250 solicitudes por run y se conservan 10 días. Ver [ARCHITECTURE.md](ARCHITECTURE.md#compra-ágil-api-v2).
 
 ## Seguridad
 
@@ -140,8 +147,8 @@ La puerta de calidad (`lint`, `typecheck`, `test`, `build`, `npm audit`, Playwri
 ```text
 src/app/                 App Router: portada, ficha, seguidas, metodología, API, feed, sitemap
 src/components/          interfaz y componentes shadcn-style
-src/lib/chilecompra/     cliente, errores tipados, esquemas y normalización de la API
-src/lib/sync/            política de enriquecimiento y cobertura del ETL
+src/lib/chilecompra/     clientes v1 y v2 (Compra Ágil), errores tipados, esquemas y normalización
+src/lib/sync/            política de enriquecimiento, cobertura y plan de Compra Ágil del ETL
 src/lib/data/            acceso server-side a Supabase (cachés) y modo demo
 src/lib/export/          CSV, iCalendar y Atom
 src/lib/browser-store.ts estado local del navegador (seguidas, descartadas, búsquedas)
@@ -168,5 +175,6 @@ docs/                    recon, plan, decisiones, migraciones, pruebas y desplie
 - ChileCompra puede entregar campos ausentes o variantes históricas. Los esquemas toleran esas variaciones, pero un detalle sin `FechaPublicacion` queda pendiente y no se publica.
 - Para algunos códigos, ChileCompra responde HTTP 500 con `Codigo 10000` de forma persistente. Esas licitaciones no aparecen hasta que la API entregue su detalle.
 - La ventana pública es de 7 días calendario desde la publicación. Una licitación abierta más antigua no se muestra (ver la [decisión 1](docs/PRODUCT_DECISIONS.md)).
-- No incluye Compra Ágil, Convenio Marco ni órdenes de compra. Tampoco se sabe aún si la v1 cubre Mercado Público Modular.
+- No incluye Convenio Marco ni órdenes de compra. Tampoco se sabe aún si la v1 cubre Mercado Público Modular.
+- Compra Ágil: con 250 solicitudes por run, no todas las abiertas alcanzan a tener sus productos descargados. Esas filas dicen "Productos pendientes de actualización". El enlace a la ficha oficial (`buscador.mercadopublico.cl/ficha?code=…`) no se pudo verificar de forma automática.
 - No se descargan adjuntos: el usuario se deriva a la ficha oficial.

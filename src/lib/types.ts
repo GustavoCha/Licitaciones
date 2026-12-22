@@ -33,6 +33,10 @@ export type TenderKeyDates = Partial<{
   estimatedAward: string;
   awardedAt: string;
   estimatedSigning: string;
+  /** Compra Ágil: cierre del primer llamado, si difiere del cierre vigente. */
+  firstCallClosing: string;
+  /** Compra Ágil: cierre programado del segundo llamado. */
+  secondCallClosing: string;
 }>;
 
 /** Condiciones documentadas en el diccionario oficial (códigos, no texto libre). */
@@ -48,6 +52,11 @@ export type TenderConditions = Partial<{
   complaints: number;
   siteVisitAddress: string;
   buyingUnit: string;
+  /** Compra Ágil: dirección y plazo de entrega (días), llamado vigente (1 o 2) y ofertas recibidas. */
+  deliveryAddress: string;
+  deliveryDays: number;
+  call: number;
+  offersReceived: number;
 }>;
 
 /** Adjudicación a nivel de licitación (sin datos de proveedores, que pueden ser personas). */
@@ -124,8 +133,10 @@ export const VIGENCIA_VALUES = ["abiertas", "cierran-hoy", "cierran-48h"] as con
 export type VigenciaValue = (typeof VIGENCIA_VALUES)[number];
 
 export const PAGE_SIZE_VALUES = [25, 50] as const;
-export const VIEW_VALUES = ["tarjetas", "tabla"] as const;
-export type ViewValue = (typeof VIEW_VALUES)[number];
+
+/** Mecanismo de compra: licitaciones (API v1), Compra Ágil (API v2) o ambos. */
+export const MECHANISM_VALUES = ["licitacion", "compra_agil", "todas"] as const;
+export type MechanismValue = (typeof MECHANISM_VALUES)[number];
 
 export type TenderFilters = {
   q?: string;
@@ -148,6 +159,8 @@ export type TenderFilters = {
   withAmount?: boolean;
   /** Novedades desde la última visita (G-2): primera vez vista por LicitaFoco después de esta fecha. */
   seenAfter?: string;
+  /** Sin valor equivale a "licitacion" (comportamiento anterior a Compra Ágil). */
+  mechanism?: MechanismValue;
   sort: SortValue;
   page: number;
   pageSize: number;
@@ -215,6 +228,32 @@ export type FilterOptions = {
   tenderTypes: FilterOption[];
 };
 
+/** Valor de una faceta con su conteo para la búsqueda actual (sin su propio filtro). */
+export type FacetCount = {
+  value: string;
+  label: string;
+  count: number;
+};
+
+/** Licitaciones que cierran un día calendario (hora de Chile). */
+export type ClosingDay = {
+  date: string;
+  count: number;
+};
+
+export type SearchFacets = {
+  total: number;
+  /** Hoy y los 13 días siguientes, sin el filtro de fecha de cierre. */
+  closingDays: ClosingDay[];
+  /** Cierran después del último día de la agenda. */
+  closingLater: number;
+  regions: FacetCount[];
+  rubrics: FacetCount[];
+  tenderTypes: FacetCount[];
+  /** Conteo por mecanismo con los demás filtros (sin el propio): alimenta las pestañas. */
+  mechanisms: FacetCount[];
+};
+
 export type SyncStatus = {
   /** Última ejecución útil (success o partial). */
   lastSuccessfulAt: string | null;
@@ -231,6 +270,8 @@ export type DashboardData = {
   metrics: DashboardMetrics;
   options: FilterOptions;
   sync: SyncStatus;
+  /** Conteos de la búsqueda actual; `null` si no se pudieron calcular (la búsqueda sigue). */
+  facets: SearchFacets | null;
   mode: DataMode;
   /** Mensaje seguro para el usuario; el detalle técnico sólo queda en los logs del servidor. */
   errorMessage?: string;

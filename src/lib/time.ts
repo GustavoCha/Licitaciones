@@ -146,6 +146,57 @@ export function closingLabel(value: string | null, now = new Date()): string {
   return `Cierra en ${days} días`;
 }
 
+export type DeadlineParts = { weekday: string; day: string; month: string; time: string; year: string };
+
+/** Partes del cierre en hora de Chile para el bloque de plazo: "mar", "22", "dic", "15:00". */
+export function deadlineParts(value: string | null): DeadlineParts | null {
+  const date = parse(value);
+  if (!date) return null;
+  const parts = Object.fromEntries(DEADLINE_PARTS.formatToParts(date).map((part) => [part.type, part.value]));
+  const clean = (text: string | undefined) => (text ?? "").replace(/\.$/, "");
+  return {
+    weekday: clean(parts.weekday),
+    day: parts.day ?? "",
+    month: clean(parts.month),
+    time: `${parts.hour}:${parts.minute}`,
+    year: parts.year ?? "",
+  };
+}
+
+/** Cuenta regresiva breve que no depende del color: "Quedan 5 h", "Mañana", "En 4 días", "Cerrada". */
+export function closingCountdown(value: string | null, now = new Date()): string {
+  const date = parse(value);
+  if (!date) return "Sin fecha de cierre";
+  const diff = date.getTime() - now.getTime();
+  if (diff <= 0) return "Cerrada";
+  if (diff < 3_600_000) return `Quedan ${Math.max(1, Math.floor(diff / 60_000))} min`;
+  if (diff < 24 * 3_600_000) return `Quedan ${Math.floor(diff / 3_600_000)} h`;
+  const todayKey = santiagoDateKey(now);
+  const dateKey = santiagoDateKey(date);
+  if (dateKey === shiftDateKey(todayKey, 1)) return "Mañana";
+  const days = Math.round(
+    (new Date(`${dateKey}T12:00:00Z`).getTime() - new Date(`${todayKey}T12:00:00Z`).getTime()) / 86_400_000,
+  );
+  return `En ${days} días`;
+}
+
+const WEEKDAY_SHORT = new Intl.DateTimeFormat("es-CL", { timeZone: "UTC", weekday: "short" });
+const WEEKDAY_LONG = new Intl.DateTimeFormat("es-CL", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" });
+const MONTH_SHORT = new Intl.DateTimeFormat("es-CL", { timeZone: "UTC", month: "short" });
+
+/** Día calendario (AAAA-MM-DD) descrito para la agenda: "lun", "22", "dic", "lunes, 22 de diciembre". */
+export function describeDateKey(dateKey: string): { weekday: string; day: number; month: string; long: string; weekend: boolean } {
+  const date = new Date(`${dateKey}T12:00:00.000Z`);
+  const weekdayIndex = date.getUTCDay();
+  return {
+    weekday: WEEKDAY_SHORT.format(date).replace(/\.$/, ""),
+    day: date.getUTCDate(),
+    month: MONTH_SHORT.format(date).replace(/\.$/, ""),
+    long: WEEKDAY_LONG.format(date),
+    weekend: weekdayIndex === 0 || weekdayIndex === 6,
+  };
+}
+
 const CURRENCY_LABEL: Record<string, string> = { CLF: "UF", UTM: "UTM" };
 
 /**
