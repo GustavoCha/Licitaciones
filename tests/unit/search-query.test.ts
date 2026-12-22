@@ -4,7 +4,15 @@ import { dashboardDemo } from "@/lib/data/demo";
 import { filterArgs } from "@/lib/data/live";
 import { looseMechanismCounts } from "@/lib/mechanism";
 import { parseTenderFilters } from "@/lib/search-params";
-import { anyWordQuery, expandSearch, MAX_SEARCH_VARIANTS, SYNONYM_GROUPS, fold } from "@/lib/search-query";
+import {
+  anyWordQuery,
+  expandSearch,
+  fold,
+  MAX_SEARCH_VARIANTS,
+  MAX_VARIANT_LENGTH,
+  orBranches,
+  SYNONYM_GROUPS,
+} from "@/lib/search-query";
 
 const now = new Date("2026-12-21T15:00:00Z");
 const filters = (raw: Record<string, string>) => parseTenderFilters(raw, now);
@@ -38,6 +46,35 @@ describe("sinónimos de compras públicas", () => {
   it("cada frase de la lista aparece en un solo grupo", () => {
     const phrases = SYNONYM_GROUPS.flat().map(fold);
     expect(new Set(phrases).size).toBe(phrases.length);
+  });
+});
+
+describe("sinónimos en búsquedas con «or»", () => {
+  it("separa las ramas como websearch: fuera de comillas y sin importar mayúsculas", () => {
+    expect(orBranches("aseo -arriendo OR pagina web")).toEqual(["aseo -arriendo", "pagina web"]);
+    expect(orBranches('"aseo or limpieza" or jardin')).toEqual(['"aseo or limpieza"', "jardin"]);
+    expect(orBranches("pagina web")).toEqual(["pagina web"]);
+  });
+
+  it("suma cada sinónimo como una rama, sin repetir la búsqueda entera (incidente 44a3d00a)", () => {
+    const { variants, synonyms } = expandSearch("software or pagina web or plataforma web or aplicacion movil or desarrollo web");
+    expect(variants).toEqual(["sistema informático or sitio web or portal web or app móvil"]);
+    expect(synonyms).toEqual(["sitio web", "portal web", "sistema informático", "app móvil"]);
+  });
+
+  it("conserva la exclusión dentro de su rama", () => {
+    expect(expandSearch("aseo -arriendo or pagina web").variants).toEqual(["limpieza -arriendo or sitio web or portal web"]);
+  });
+
+  it("no suma ni anuncia lo que ya está escrito en otra rama", () => {
+    expect(expandSearch("aseo or limpieza")).toEqual({ variants: [], synonyms: [] });
+  });
+
+  it("reparte las ramas en variantes que caben en el largo y el tope de SQL", () => {
+    const { variants } = expandSearch(SYNONYM_GROUPS.map((group) => group[0]).join(" or "));
+    expect(variants.length).toBeLessThanOrEqual(MAX_SEARCH_VARIANTS);
+    expect(variants.every((variant) => variant.length <= MAX_VARIANT_LENGTH)).toBe(true);
+    expect(variants.join(" or ").split(" or ")).toContain("limpieza");
   });
 });
 
@@ -98,6 +135,14 @@ describe("demo: sinónimos y respaldo con alguna de las palabras", () => {
     expect(data.search.total).toBe(2);
     expect(data.facets?.total).toBe(2);
     expect(data.facets?.mechanisms.find((item) => item.value === "todas")?.count).toBe(2);
+  });
+
+  it("entiende «or» como en SQL: basta una rama, y los sinónimos también son ramas", () => {
+    const data = dashboardDemo(filters({ q: "drenaje or telecomunicaciones" }), now);
+    expect(data.looseMatch).toBe(false);
+    expect(data.search.total).toBe(2);
+    const synonyms = dashboardDemo(filters({ q: "mantencion or xyzzy", mecanismo: "todas" }), now);
+    expect(synonyms.search.items.map((item) => item.title)).toContain("Servicio de desarrollo y mantenimiento de plataforma municipal");
   });
 
   it("no amplía si hay coincidencias exactas, ni para el feed", () => {

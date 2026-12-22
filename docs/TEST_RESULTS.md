@@ -22,6 +22,28 @@ Fechas: 21 y 22-dic-2026. Todos los números de este documento salen de ejecucio
 - Las pruebas de base de datos usan PGlite (PostgreSQL en memoria) con las migraciones reales del repositorio. No se usó Docker ni `supabase start`.
 - Supabase real: PostgreSQL 17.12 (us-east-1), al que se accede con el pooler de sesión.
 
+## Búsqueda con "or" y sinónimos: timeout corregido (22-dic-2026)
+
+- **Síntoma:** «software or pagina web or plataforma web or aplicacion movil or desarrollo web» en compras ágiles mostró "No fue posible cargar esta vista" (incidente `44a3d00a`, `search_tenders: canceling statement due to statement timeout`).
+- **Causa:** `private.tender_matches` armaba la consulta de texto en cada fila, no una vez por búsqueda. Con sinónimos son nueve `websearch_to_tsquery` por fila. Detalle en [MIGRATIONS.md](MIGRATIONS.md#202612220009--la-consulta-de-texto-se-arma-una-vez-por-búsqueda).
+- **Arreglo:**
+  - migración 0009 (`as materialized`), aplicada en Supabase;
+  - con "or", los sinónimos se envían como ramas sueltas;
+  - el modo demo entiende "or" como SQL.
+- **Medido como `anon`, con límite de 3 s, sobre la base real:**
+
+  | Llamada | Antes | Después |
+  | --- | --- | --- |
+  | `search_tenders` (compras ágiles, abiertas) | 2,3 s | 0,2 s |
+  | `search_facets` (compras ágiles, abiertas) | 13,3 s | 0,25–0,3 s |
+  | Búsqueda y facetas juntas, por la API como la app | timeout | 0,3–0,7 s con red |
+
+  Resultados iguales con las variantes antiguas y con las nuevas: 25 compras ágiles, 28 licitaciones y 53 en total.
+- **Pruebas nuevas:**
+  - **5 unitarias de ramas:** separación fuera de comillas, sinónimos como ramas, exclusión dentro de su rama, nada repetido, tope y largo;
+  - **1 de demo:** "or" y sinónimos en ramas;
+  - **2 de base:** la búsqueda con "or" encuentra lo mismo y `tender_matches` materializa `params`.
+
 ## Búsqueda más amplia (22-dic-2026)
 
 Puerta completa sobre el árbol local con sinónimos, "alguna de las palabras" y el estado por tipo de compra:

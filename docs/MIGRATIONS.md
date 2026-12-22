@@ -16,6 +16,7 @@ Las migraciones viven en `supabase/migrations/` y se aplican en orden de nombre.
 | 202612210006 | `search_facets` | Sí | `tests/db/facets.test.ts` (5 pruebas) |
 | 202612220007 | `compra_agil` | Sí (22-dic-2026) | `tests/db/compra-agil.test.ts` (9 pruebas) |
 | 202612220008 | `broader_search` | Sí (22-dic-2026) | `tests/db/broader-search.test.ts` (8 pruebas) |
+| 202612220009 | `search_query_once` | Sí (22-dic-2026) | `tests/db/broader-search.test.ts` (2 pruebas más) |
 
 Cada migración quedó registrada en `supabase_migrations.schema_migrations`, así que `supabase db push` no las vuelve a aplicar.
 
@@ -32,7 +33,7 @@ Sin CLI, cada archivo se aplica en una sola transacción, en orden:
 
 ```powershell
 psql "$env:DATABASE_URL" -1 -v ON_ERROR_STOP=1 -f supabase/migrations/202612210001_phase0_security_and_data_quality.sql
-# … 0002, 0003, 0004, 0005, 0006, 0007, 0008
+# … 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009
 psql "$env:DATABASE_URL" -c "insert into supabase_migrations.schema_migrations(version, name, statements) values ('202612210001','phase0_security_and_data_quality','{}') on conflict do nothing"
 psql "$env:DATABASE_URL" -c "notify pgrst, 'reload schema'"
 ```
@@ -42,7 +43,7 @@ Con `psql -c`, usa sólo ASCII en los literales: en Windows, los acentos dentro 
 Para probar todas las migraciones sin Docker:
 
 ```powershell
-npm run test:db   # PGlite en memoria con las migraciones reales, 64 pruebas
+npm run test:db   # PGlite en memoria con las migraciones reales, 66 pruebas
 ```
 
 ## Detalle por migración
@@ -147,6 +148,14 @@ npm run test:db   # PGlite en memoria con las migraciones reales, 64 pruebas
   - **`get_sync_status(p_source)`.** Admite `'licitaciones'` (valor por defecto) o `'compra_agil'`; cualquier otro valor se trata como licitaciones. Sigue devolviendo sólo fechas y estado.
 - **Compatibilidad:** `p_q_alt` y `p_source` son opcionales y van al final. Por eso la versión anterior de la aplicación funciona igual con esta base, lo que se verificó como `anon` el 22-dic-2026: búsqueda sin `p_q_alt` y estado sin argumento. A la inversa, la aplicación nueva no envía `p_q_alt` cuando no hay sinónimos y pide el estado de licitaciones sin argumento.
 - **Recuperación:** recrear las cinco funciones de búsqueda y `get_sync_status()` con los cuerpos de 0007, y borrar `private.search_query`. No hay datos involucrados.
+
+### 202612220009 · La consulta de texto se arma una vez por búsqueda
+
+- **Para qué:** el 22-dic-2026 la búsqueda «software or pagina web or plataforma web or aplicacion movil or desarrollo web» en compras ágiles falló por `statement timeout` (incidente `44a3d00a`). En `private.tender_matches`, el CTE `params` se usa una sola vez, así que Postgres lo integraba a la consulta y evaluaba `private.search_query` en cada fila de la ventana pública (~7.000). Con las 8 variantes de sinónimos eran nueve `websearch_to_tsquery` por fila: 2,3 s en `search_tenders` y 13,3 s en `search_facets`, que llama seis veces a `tender_matches`. El límite de `anon` es 3 s.
+- **Hace:** recrea `private.tender_matches` con la misma firma, el mismo cuerpo y los mismos permisos, y sólo cambia `with params as materialized`. `private.tender_search` no lo necesita, porque usa `params` varias veces y Postgres ya lo materializa.
+- **Resultado:** la misma búsqueda, como `anon`, tarda 0,2 s en `search_tenders` y 0,25–0,3 s en `search_facets`, con los mismos resultados.
+- **En la aplicación:** con "or", los sinónimos ahora se envían como ramas sueltas (`"sistema informático or sitio web or portal web or app móvil"`) y no como 8 copias de la búsqueda entera. La consulta baja de 167 a 33 nodos.
+- **Recuperación:** volver a crear la función con el cuerpo de 0008 (sin `materialized`). No hay datos involucrados.
 
 ## Verificaciones útiles después de migrar
 

@@ -13,7 +13,7 @@ import type {
   TenderSearchResult,
 } from "@/lib/types";
 import { isCompraAgil, looseMechanismCounts, MECHANISM_COPY, mechanismOf } from "@/lib/mechanism";
-import { anyWordQuery, expandSearch, fold, significantWords } from "@/lib/search-query";
+import { anyWordQuery, expandSearch, fold, orBranches, significantWords } from "@/lib/search-query";
 import { isClosingSoon, santiagoDateKey, shiftDateKey } from "@/lib/time";
 
 function hoursFrom(now: Date, hours: number): string {
@@ -564,14 +564,20 @@ function markSnippet(text: string, needles: string[]): string {
 function demoMatcher(filters: TenderFilters): ((item: Tender) => DemoMatch | null) | null {
   if (!filters.q) return null;
   const words = filters.match === "any" ? significantWords(filters.q) : [];
-  const original: ParsedQuery = words.length >= 2 ? { terms: words, phrases: [], excluded: [] } : parseQuery(filters.q);
   const any = words.length >= 2;
-  const variants = expandSearch(filters.q).variants.map(parseQuery);
+  // Cada búsqueda es una lista de ramas unidas por "or"; basta con que coincida una.
+  const branches = (q: string) => orBranches(q).map(parseQuery);
+  const original: ParsedQuery[] = any ? [{ terms: words, phrases: [], excluded: [] }] : branches(filters.q);
+  const variants = expandSearch(filters.q).variants.map(branches);
+  const best = (item: Tender, queries: ParsedQuery[], anyWord = false) =>
+    queries
+      .map((query) => matchTender(item, query, anyWord))
+      .reduce<DemoMatch | null>((top, match) => (match && (!top || match.rank > top.rank) ? match : top), null);
   return (item) => {
-    const exact = matchTender(item, original, any);
+    const exact = best(item, original, any);
     if (exact) return { ...exact, rank: exact.rank + 100 };
     for (const variant of variants) {
-      const match = matchTender(item, variant);
+      const match = best(item, variant);
       if (match) return match;
     }
     return null;

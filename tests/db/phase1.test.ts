@@ -450,7 +450,7 @@ describe("API pública acotada (G-1, G-6, UX-4, SEO)", () => {
 describe("orden de migraciones", () => {
   it("las migraciones nuevas van después de las aplicadas", () => {
     const files = migrationFiles();
-    expect(files.slice(-8)).toEqual([
+    expect(files.slice(-9)).toEqual([
       "202612210001_phase0_security_and_data_quality.sql",
       "202612210002_change_detection.sql",
       "202612210003_search_and_public_api.sql",
@@ -459,6 +459,7 @@ describe("orden de migraciones", () => {
       "202612210006_search_facets.sql",
       "202612220007_compra_agil.sql",
       "202612220008_broader_search.sql",
+      "202612220009_search_query_once.sql",
     ]);
   });
 });

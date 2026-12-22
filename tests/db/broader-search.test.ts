@@ -102,6 +102,19 @@ describe("búsqueda más amplia (migración 0008)", () => {
     expect((await search(q, null)).sort()).toEqual(["1457282-204-COT26", "2000-2-LE26"]);
   });
 
+  it("con «or» los sinónimos llegan como ramas sueltas y encuentran lo mismo", async () => {
+    const q = "pagina web or vacunacion";
+    const { variants } = expandSearch(q);
+    expect(variants).toEqual(["sitio web or portal web"]);
+    expect((await search(q, variants)).sort()).toEqual(["1457282-204-COT26", "2000-1-LE26", "519302-101-COT26"]);
+  });
+
+  it("la consulta de texto se calcula una vez por búsqueda, no por fila (migración 0009)", async () => {
+    const { rows } = await db.query<{ src: string }>("select prosrc as src from pg_proc where proname = 'tender_matches'");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.src).toMatch(/with params as materialized \(/);
+  });
+
   it("una búsqueda de sólo palabras vacías sigue cayendo al nombre, sin variantes", async () => {
     await expect(search("de la", ["sitio web"])).resolves.toEqual([]);
   });

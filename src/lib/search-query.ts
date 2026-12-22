@@ -52,6 +52,8 @@ export const SYNONYM_GROUPS: readonly (readonly string[])[] = [
 
 /** Variantes como máximo, además de la búsqueda original (SQL aplica el mismo tope). */
 export const MAX_SEARCH_VARIANTS = 8;
+/** Largo máximo de cada variante: SQL corta en 200 caracteres. */
+export const MAX_VARIANT_LENGTH = 200;
 
 /** Palabras que no aportan a "alguna de las palabras" (SQL también las ignora). */
 const STOPWORDS = new Set(["a", "al", "con", "de", "del", "e", "el", "en", "la", "las", "lo", "los", "o", "or", "para", "por", "u", "un", "una", "y"]);
@@ -113,17 +115,28 @@ export type SearchExpansion = {
 };
 
 /**
- * Variantes de una búsqueda con sinónimos: "pagina web municipal" también busca "sitio web
- * municipal" y "portal web municipal". Lo escrito entre comillas y lo excluido con guion no se
- * toca; un código ("1234-5-LE26") no se expande.
+ * Ramas de una búsqueda unidas por "or" fuera de comillas, como las separa `websearch_to_tsquery`
+ * ("a b or c" es "(a y b) o c"). Sin "or" devuelve la búsqueda entera como única rama.
  */
-export function expandSearch(q: string | null | undefined): SearchExpansion {
-  if (!q || CODE.test(q)) return { variants: [], synonyms: [] };
-  const original = fold(q).replace(/\s+/g, " ").trim();
-  let variants = [original];
+export function orBranches(q: string): string[] {
+  const ranges = quotedRanges(q);
+  const branches: string[] = [];
+  let start = 0;
+  for (const match of q.matchAll(/\s+or\s+/gi)) {
+    if (!outsideQuotes(match.index, ranges)) continue;
+    branches.push(q.slice(start, match.index));
+    start = match.index + match[0].length;
+  }
+  branches.push(q.slice(start));
+  return branches.map((branch) => branch.trim()).filter(Boolean);
+}
+
+/** Variantes de un texto ya normalizado, combinando los grupos que aparecen en él. */
+function expandText(text: string): SearchExpansion {
+  let variants = [text];
   const synonyms: string[] = [];
   for (const group of GROUPS) {
-    const hit = group.matchers.find((entry) => findOutsideQuotes(original, entry.pattern));
+    const hit = group.matchers.find((entry) => findOutsideQuotes(text, entry.pattern));
     if (!hit) continue;
     // En el orden de la lista, que es el que se muestra.
     const alternatives = group.phrases.filter((phrase) => phrase !== hit.phrase);
@@ -134,6 +147,40 @@ export function expandSearch(q: string | null | undefined): SearchExpansion {
     synonyms.push(...alternatives);
   }
   return { variants: variants.slice(1), synonyms: [...new Set(synonyms)] };
+}
+
+/** Junta ramas en el menor número de variantes "a or b" que caben en el largo y el tope de SQL. */
+function packBranches(branches: string[]): string[] {
+  const packed: string[] = [];
+  for (const branch of branches) {
+    const last = packed.at(-1);
+    if (last !== undefined && last.length + 4 + branch.length <= MAX_VARIANT_LENGTH) {
+      packed[packed.length - 1] = `${last} or ${branch}`;
+    } else if (packed.length < MAX_SEARCH_VARIANTS) {
+      packed.push(branch);
+    }
+  }
+  return packed;
+}
+
+/**
+ * Variantes de una búsqueda con sinónimos: "pagina web municipal" también busca "sitio web
+ * municipal" y "portal web municipal". Lo escrito entre comillas y lo excluido con guion no se
+ * toca; un código ("1234-5-LE26") no se expande.
+ *
+ * Con "or" cada sinónimo se suma como una rama más ("software or pagina web" también busca
+ * "sistema informático or sitio web or portal web"). Repetir la búsqueda entera por cada
+ * combinación encuentra lo mismo, pero arma una consulta cinco veces más grande y más lenta.
+ */
+export function expandSearch(q: string | null | undefined): SearchExpansion {
+  if (!q || CODE.test(q)) return { variants: [], synonyms: [] };
+  const original = fold(q).replace(/\s+/g, " ").trim();
+  const branches = orBranches(original);
+  if (branches.length < 2) return expandText(original);
+  const typed = new Set(branches.map(fold));
+  const added = [...new Set(branches.flatMap((branch) => expandText(branch).variants))].filter((variant) => !typed.has(fold(variant)));
+  const synonyms = expandText(original).synonyms.filter((synonym) => !typed.has(fold(synonym)));
+  return { variants: packBranches(added), synonyms };
 }
 
 /** Palabras con contenido de una búsqueda simple (sin comillas, exclusiones ni códigos). */
