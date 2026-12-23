@@ -20,6 +20,7 @@
 | `sync-compra-agil.ts` | Compras ágiles: listado incremental por cursor, foto diaria de las publicadas, detalle de las abiertas y retención propia |
 | GitHub Actions | CI (audit, lint, tipos, pruebas, build, E2E) y sincronización cada hora (minuto 17): primero licitaciones, después compras ágiles |
 | Vercel | Hosting del frontend, Route Handlers y `/api/health` |
+| Supabase Auth | Cuentas con Google o enlace al correo. La sesión vive en cookies `httpOnly` que sólo leen los Route Handlers (`@supabase/ssr`); el navegador nunca habla con Supabase |
 
 ## Modelo de datos
 
@@ -35,6 +36,8 @@
 | `source_cursors` | Cursor incremental de Compra Ágil: hasta dónde se leyó, último éxito y última foto completa. Sólo para `service_role`. |
 | `private.sync_lock` | Candado que impide dos sincronizaciones simultáneas. |
 | `private.tender_raw` | Copia cruda opcional del detalle, sin datos personales y con retención de 14 días. |
+| `follows`, `dismissals` | Seguidas (con etapa y nota) y descartes de cada cuenta, con clave `(user_id, external_code)`. RLS sólo para la persona dueña; máximo 100 y 500. |
+| `notifications` | Avisos de cada cuenta: cambio de plazo, de monto o de estado de una seguida, y recordatorio de cierre a 48, 24 y 3 h. Copia el código y el título para seguir legible cuando la licitación sale de la base. |
 
 `tenders` guarda además:
 
@@ -163,7 +166,9 @@ Todas las RPC públicas son `SECURITY DEFINER`, usan `search_path = ''` y nombre
 - **Acceso de `anon` y `authenticated`.** No tienen privilegios sobre tablas ni secuencias, y los privilegios por defecto también están revocados para objetos futuros. Sólo pueden ejecutar las RPC públicas de la tabla anterior.
 - **RLS.** Sigue activo como defensa en profundidad: lectura con la misma regla temporal y ninguna política de escritura.
 - **ETL.** La Secret Key opera con el rol `service_role`, que es el único que puede ejecutar `ingest_tender`, `apply_listing_snapshot`, `mark_vanished_tenders`, las limpiezas y el candado.
-- **Datos personales.** No se persisten nombres, correos, teléfonos ni RUT de personas responsables o proveedores personas naturales. La copia cruda opcional se sanea antes de guardarse.
+- **Datos personales.** No se persisten nombres, correos, teléfonos ni RUT de personas responsables o proveedores personas naturales. La copia cruda opcional se sanea antes de guardarse. De quien usa una cuenta se guarda sólo el correo, en `auth.users`, que administra Supabase; las tablas propias usan el identificador de la cuenta.
+- **Cuentas.** `authenticated` sólo ve y cambia sus filas de `follows`, `dismissals` y `notifications`, con `user_id = (select auth.uid())`. En `follows` sólo puede actualizar `stage` y `note`; en `notifications`, sólo `read_at`. Los avisos los crean un disparador sobre `tender_events` y `refresh_notifications`, que ejecuta el ETL. `delete_my_account` borra la cuenta de quien llama y todo lo suyo en cascada.
+- **Rutas de cuenta.** Están bajo `/api/cuenta`, `/api/auth` y `/auth`. Las que cambian algo exigen que el `Origin` sea el mismo sitio, validan el cuerpo con Zod y responden con `Cache-Control: private, no-store`. Ingresar con Google empieza en un enlace (`GET /auth/google`) y no en un formulario, porque la CSP limita `form-action` al propio sitio. La vuelta después de ingresar sólo acepta rutas internas.
 - **CSP:** `default-src 'self'`, `connect-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, `base-uri 'self'` y `form-action 'self'`. `script-src` mantiene `'unsafe-inline'` (ver la decisión A de [docs/PRODUCT_DECISIONS.md](docs/PRODUCT_DECISIONS.md)).
 
 ## Caché
@@ -185,9 +190,25 @@ Las consultas server-side usan `unstable_cache` con claves y tiempos separados. 
 
 La clave de la búsqueda es el filtro ya validado y normalizado, así que las variantes de una misma URL comparten la entrada. Tras una carga con cambios, el sync llama a `POST /api/revalidate`, que ejecuta `revalidateTag("tenders", "max")`. Sin secreto configurado, la caché simplemente expira. La frescura real siempre se comunica con `lastSuccessfulAt` y `/api/health`.
 
-## Estado en el navegador
+## Estado en el navegador y en la cuenta
 
-Seguidas (máximo 100), descartadas (máximo 500), búsquedas recientes (máximo 5), la fecha de la última visita, la etapa de cada seguida (por revisar, preparando oferta, oferta enviada) y una nota de hasta 280 caracteres se guardan en `localStorage` (`src/lib/browser-store.ts`, con `useSyncExternalStore`). Dejar de seguir borra la etapa y la nota. No hay cuentas ni cookies de seguimiento; la única cookie es `lf-agenda` (`src/lib/preferences.ts`), una preferencia de interfaz que guarda si la agenda está oculta para que el servidor la respete desde el primer render. Los datos de las seguidas se piden a `/api/seguidas`, que valida y deduplica los códigos; `/api/seguidas/calendario` arma un `.ics` con los plazos futuros de hasta 100 seguidas.
+Seguidas (máximo 100), descartadas (máximo 500), búsquedas recientes (máximo 5), la fecha de la última visita, la etapa de cada seguida (por revisar, preparando oferta, oferta enviada) y una nota de hasta 280 caracteres se guardan en `localStorage` (`src/lib/browser-store.ts`, con `useSyncExternalStore`). Dejar de seguir borra la etapa y la nota. Además hay una cookie de interfaz, `lf-agenda` (`src/lib/preferences.ts`), que guarda si la agenda está oculta para que el servidor la respete desde el primer render. Los datos de las seguidas se piden a `/api/seguidas`, que valida y deduplica los códigos; `/api/seguidas/calendario` arma un `.ics` con los plazos futuros de hasta 100 seguidas.
+
+Con sesión (`src/lib/account-client.ts`), la cuenta manda:
+
+- **Carga.** Cada página pide `/api/cuenta` una vez y copia las seguidas, etapas, notas y descartes de la cuenta en `localStorage`, así que el resto de la interfaz no cambia.
+- **Cambios.** Cada cambio se guarda en el navegador y se envía a la cuenta. Si falla, se vuelve a copiar el estado de la cuenta y se avisa. Los cambios hechos mientras la cuenta carga se guardan y se aplican después.
+- **Primer ingreso.** La primera vez que una cuenta entra desde un navegador, lo que había en él se importa (`import_account_state`). Si un código ya está en la cuenta, gana lo de la cuenta. Ese navegador queda marcado con `licitafoco:cuenta`, un resumen sha256 de la cuenta, para no repetir la importación.
+- **Cerrar sesión.** Borra del navegador las seguidas, etapas, notas y descartes.
+
+Las cookies de sesión de Supabase son `httpOnly`, `SameSite=Lax` y `Secure` en producción; además está `lf-volver`, que guarda la ruta de vuelta durante una hora. Con `DEMO_MODE=true` o sin configuración de Supabase, las cuentas se apagan y todo funciona sólo con el navegador.
+
+## Avisos
+
+- **Cambios de una seguida.** Cuando el ETL registra un evento de cierre ampliado o cambiado, de monto o de estado, el disparador `tender_events_notify` crea un aviso para cada cuenta que sigue esa licitación. No avisa los pasos a Cerrada o En evaluación, que son esperables. La adjudicación y la revocación llegan como cambio de estado.
+- **Recordatorios de cierre.** `refresh_notifications` crea avisos cuando faltan 48, 24 o 3 horas para el cierre. La ejecuta `pg_cron` en la propia base cada 15 minutos (migración 0011), para no depender de los atrasos del cron de GitHub, y también cada ETL al terminar. Sólo los crea si la seguida es anterior a ese momento y su etapa no es "oferta enviada". Los avisos se borran a los 120 días.
+- **Retención y revisión.** Las licitaciones y compras ágiles seguidas no se borran por retención. Las licitaciones seguidas que cerraron sin resultado se vuelven a pedir una vez al día, primero en la cola, para que la adjudicación llegue como aviso. La ventana pública de 7 días no cambia: la ficha de un código seguido ya resolvía los códigos fuera de ella.
+- **Interfaz.** La campana del encabezado muestra cuántos avisos hay sin leer y abre un panel con los últimos 20, sin salir de la página (`src/components/notifications-bell.tsx`, sobre el mismo `Dropdown` de los menús). Cada aviso lleva a la ficha de su licitación, y "Ver todos los avisos" lleva a `/avisos`. Abrir el panel o la página los marca como leídos. Los avisos por correo son la etapa 2.
 
 ## Vista rápida
 

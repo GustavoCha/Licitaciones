@@ -134,3 +134,14 @@ export function compareCandidates(
     a.localeCompare(b)
   );
 }
+
+/**
+ * Licitaciones seguidas por alguien que cerraron sin estado final (ver
+ * `followed_codes_to_recheck`): van al principio de la cola, porque de ellas dependen los avisos
+ * de adjudicación. Son pocas (como máximo una revisión diaria por código).
+ */
+export function withFollowedFirst(candidates: string[], followed: string[]): string[] {
+  const first = [...new Set(followed)];
+  const seen = new Set(first);
+  return [...first, ...candidates.filter((code) => !seen.has(code))];
+}

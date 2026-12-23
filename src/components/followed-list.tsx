@@ -4,6 +4,7 @@ import { CalendarPlus, ExternalLink, NotebookPen, Star } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { useSavedWhere } from "@/components/account-nav";
 import { EventBadges } from "@/components/event-badges";
 import { FollowButton } from "@/components/tender-actions";
 import {
@@ -67,8 +68,35 @@ function byClosing(a: Tender, b: Tender, now: Date): number {
   return groupA - groupB || timeA - timeB;
 }
 
+/** Texto bajo el título: dónde se guarda la lista, según haya sesión. */
+export function FollowedIntro() {
+  const { signed, canSignIn } = useSavedWhere();
+  return (
+    <p className="mt-2 max-w-2xl text-[15px] leading-7 text-ink-2">
+      Ordénalas por etapa, anota lo pendiente y lleva sus plazos a tu calendario.{" "}
+      {signed ? (
+        <>
+          Se guardan en tu cuenta y te <Link href="/avisos" className="font-medium text-stamp underline-offset-4 hover:underline">avisamos</Link>{" "}
+          cuando cambie su plazo o su estado.
+        </>
+      ) : canSignIn ? (
+        <>
+          Sin cuenta se guardan sólo en este navegador.{" "}
+          <Link href="/ingresar?volver=/seguidas" className="font-medium text-stamp underline-offset-4 hover:underline">
+            Ingresa
+          </Link>{" "}
+          para tenerlas en cualquier equipo y recibir avisos de sus cambios.
+        </>
+      ) : (
+        "Se guardan sólo en este navegador."
+      )}
+    </p>
+  );
+}
+
 function NoteField({ code, note }: { code: string; note: string | undefined }) {
   const [draft, setDraft] = useState(note ?? "");
+  const where = useSavedWhere().text;
   const id = `nota-${code}`;
   return (
     <details className="group mt-2" open={Boolean(note)}>
@@ -90,7 +118,7 @@ function NoteField({ code, note }: { code: string; note: string | undefined }) {
         className="mt-1 w-full resize-y rounded-md border border-rule bg-white px-2.5 py-2 text-sm text-ink placeholder:text-ink-3 hover:border-ink-3 focus-visible:border-stamp"
       />
       <p className="num text-right text-[11px] text-ink-3">
-        {draft.length}/{NOTE_LIMIT}. Se guarda al salir del campo, sólo en este navegador.
+        {draft.length}/{NOTE_LIMIT}. Se guarda al salir del campo, {where}.
       </p>
     </details>
   );
@@ -157,11 +185,12 @@ function FollowedCard({ item, stage, note, now }: { item: Tender; stage: Stage; 
 
 /**
  * Licitaciones seguidas (G-1) como tablero de postulación: cada una en su etapa (por revisar,
- * preparando oferta, oferta enviada), ordenadas por cierre. Códigos, etapas y notas viven sólo en
- * este navegador; los datos se consultan en lote (máximo 100). Las que salieron de la ventana de 7
- * días se listan aparte con enlace a la ficha oficial.
+ * preparando oferta, oferta enviada), ordenadas por cierre. Códigos, etapas y notas viven en el
+ * navegador y, con sesión, se reflejan desde la cuenta; los datos se consultan en lote (máximo
+ * 100). Las que salieron de la ventana de 7 días se listan aparte con enlace a la ficha oficial.
  */
 export function FollowedList() {
+  const { signed } = useSavedWhere();
   const codes = useFollowed();
   const stages = useStages();
   const notes = useNotes();
@@ -189,7 +218,7 @@ export function FollowedList() {
         <h2 className="mt-3 text-lg font-semibold text-ink">Todavía no sigues licitaciones</h2>
         <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-ink-2">
           Usa «Seguir» en cualquier resultado o ficha. Acá las ordenas por etapa, anotas pendientes y exportas sus cierres a tu
-          calendario. Se guardan en este navegador, sin cuenta ni correo.
+          calendario. {signed ? "Se guardan en tu cuenta." : "Sin cuenta se guardan sólo en este navegador."}
         </p>
         <Link href="/" className="mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-stamp underline-offset-4 hover:underline">
           Explorar licitaciones

@@ -9,8 +9,9 @@ import { unaccent } from "@electric-sql/pglite/contrib/unaccent";
 /**
  * Base de datos PostgreSQL embebida (PGlite, sin Docker) que emula lo que Supabase entrega
  * antes de la primera migración: roles `anon`, `authenticated` y `service_role`, el esquema
- * `extensions` y los privilegios por defecto del proyecto en la nube (todo objeto nuevo de
- * `public` queda concedido a los roles de la API salvo que la migración lo revoque).
+ * `extensions`, los privilegios por defecto del proyecto en la nube (todo objeto nuevo de
+ * `public` queda concedido a los roles de la API salvo que la migración lo revoque) y lo mínimo
+ * de Supabase Auth: `auth.users` y `auth.uid()`, que lee el `sub` del JWT como hace PostgREST.
  */
 export const SUPABASE_BOOTSTRAP = `
   create role anon nologin noinherit;
@@ -22,6 +23,16 @@ export const SUPABASE_BOOTSTRAP = `
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
   alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
   alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+  create schema if not exists auth;
+  create table auth.users (id uuid primary key, email text);
+  create function auth.uid() returns uuid language sql stable as $$
+    select coalesce(
+      nullif(current_setting('request.jwt.claim.sub', true), ''),
+      (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')
+    )::uuid
+  $$;
+  grant usage on schema auth to anon, authenticated, service_role;
+  grant execute on function auth.uid() to anon, authenticated, service_role;
 `;
 
 const MIGRATIONS_DIR = path.join(process.cwd(), "supabase", "migrations");
@@ -61,6 +72,23 @@ export async function asRole<T>(db: PGlite, role: Role, fn: (tx: Transaction) =>
   try {
     await db.transaction(async (tx) => {
       await tx.exec(`set local role ${role}`);
+      result = await fn(tx);
+      throw rollback;
+    });
+  } catch (error) {
+    if (error !== rollback) throw error;
+  }
+  return result as T;
+}
+
+/** Ejecuta `fn` como una persona con sesión (`sub` = `userId`), con RLS, y revierte al terminar. */
+export async function asUser<T>(db: PGlite, userId: string, fn: (tx: Transaction) => Promise<T>): Promise<T> {
+  let result: T | undefined;
+  const rollback = new Error("rollback");
+  try {
+    await db.transaction(async (tx) => {
+      await tx.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: userId, role: "authenticated" })]);
+      await tx.exec("set local role authenticated");
       result = await fn(tx);
       throw rollback;
     });

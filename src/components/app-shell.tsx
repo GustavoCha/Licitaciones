@@ -3,6 +3,7 @@ import type { Route } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { AccountNav, AccountNotice } from "@/components/account-nav";
 import { Logo } from "@/components/logo";
 import { FollowedCount, SlashToSearch } from "@/components/shell-client";
 import type { DataMode } from "@/lib/types";
@@ -16,7 +17,7 @@ type AppShellProps = {
   syncTitle?: string;
   /** Datos reales pero sin una carga exitosa reciente: el punto pasa a ámbar, como el aviso. */
   stale?: boolean;
-  current?: "explorar" | "seguidas" | "metodologia" | "otra";
+  current?: "explorar" | "seguidas" | "metodologia" | "avisos" | "cuenta" | "ingresar" | "otra";
 };
 
 const NAV = [
@@ -133,12 +134,14 @@ export function AppShell({ children, mode, syncLabel, syncTitle, stale = false, 
               </Link>
             ))}
           </nav>
-          <div className="ml-auto flex min-w-0 items-center justify-end gap-6">
+          <div className="ml-auto flex min-w-0 items-center justify-end gap-2 sm:gap-6">
             {current !== "explorar" && <TopSearch />}
             {mode && <SyncStatus mode={mode} label={syncLabel} title={syncTitle} stale={stale} />}
+            <AccountNav current={current} />
           </div>
         </div>
       </header>
+      <AccountNotice />
 
       <main id="contenido" className="min-w-0 flex-1">
         {children}

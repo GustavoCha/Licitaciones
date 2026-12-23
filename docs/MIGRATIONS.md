@@ -2,7 +2,7 @@
 
 Las migraciones viven en `supabase/migrations/` y se aplican en orden de nombre. Ninguna borra licitaciones ni ítems. Una migración aplicada **no se edita**: un cambio posterior va en un archivo nuevo, y la prueba DB1 "las migraciones nuevas van después de las aplicadas" vigila el orden.
 
-## Estado en el proyecto Supabase (22-dic-2026)
+## Estado en el proyecto Supabase (23-dic-2026)
 
 | Versión | Archivo | Aplicada en Supabase | Probada con PGlite |
 | --- | --- | --- | --- |
@@ -17,6 +17,8 @@ Las migraciones viven en `supabase/migrations/` y se aplican en orden de nombre.
 | 202612220007 | `compra_agil` | Sí (22-dic-2026) | `tests/db/compra-agil.test.ts` (9 pruebas) |
 | 202612220008 | `broader_search` | Sí (22-dic-2026) | `tests/db/broader-search.test.ts` (8 pruebas) |
 | 202612220009 | `search_query_once` | Sí (22-dic-2026) | `tests/db/broader-search.test.ts` (2 pruebas más) |
+| 202612230010 | `accounts` | Sí (23-dic-2026) | `tests/db/accounts.test.ts` (16 pruebas) |
+| 202612230011 | `notification_cron` | Sí (23-dic-2026) | DB1 (orden); en PGlite no hace nada porque no hay pg_cron |
 
 Cada migración quedó registrada en `supabase_migrations.schema_migrations`, así que `supabase db push` no las vuelve a aplicar.
 
@@ -33,7 +35,7 @@ Sin CLI, cada archivo se aplica en una sola transacción, en orden:
 
 ```powershell
 psql "$env:DATABASE_URL" -1 -v ON_ERROR_STOP=1 -f supabase/migrations/202612210001_phase0_security_and_data_quality.sql
-# … 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009
+# … 0002, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0010, 0011
 psql "$env:DATABASE_URL" -c "insert into supabase_migrations.schema_migrations(version, name, statements) values ('202612210001','phase0_security_and_data_quality','{}') on conflict do nothing"
 psql "$env:DATABASE_URL" -c "notify pgrst, 'reload schema'"
 ```
@@ -43,7 +45,7 @@ Con `psql -c`, usa sólo ASCII en los literales: en Windows, los acentos dentro 
 Para probar todas las migraciones sin Docker:
 
 ```powershell
-npm run test:db   # PGlite en memoria con las migraciones reales, 66 pruebas
+npm run test:db   # PGlite en memoria con las migraciones reales, 82 pruebas
 ```
 
 ## Detalle por migración
@@ -157,6 +159,51 @@ npm run test:db   # PGlite en memoria con las migraciones reales, 66 pruebas
 - **En la aplicación:** con "or", los sinónimos ahora se envían como ramas sueltas (`"sistema informático or sitio web or portal web or app móvil"`) y no como 8 copias de la búsqueda entera. La consulta baja de 167 a 33 nodos.
 - **Recuperación:** volver a crear la función con el cuerpo de 0008 (sin `materialized`). No hay datos involucrados.
 
+### 202612230010 · Cuentas, seguidas en la cuenta y avisos
+
+- **Para qué:** etapa 1 de [perfil-alertas-prediccion-2026-12-23.md](perfil-alertas-prediccion-2026-12-23.md). Con una cuenta (Google o enlace al correo, vía Supabase Auth), las seguidas, etapas, notas y descartes dejan de vivir sólo en el navegador, y la cuenta recibe avisos cuando cambia el plazo o el estado de lo que sigue y cuando se acerca su cierre.
+- **Tablas nuevas**, todas con RLS y políticas sólo para la persona dueña (`user_id = (select auth.uid())`). `anon` no tiene ningún permiso:
+  - **`public.follows`.** `user_id` (por defecto `auth.uid()`, borra en cascada con `auth.users`), `external_code` (validado con el formato oficial), `stage` (`revisar`, `preparando` o `enviada`), `note` (máximo 280), `created_at` y `updated_at`. Clave `(user_id, external_code)`.
+  - **`public.dismissals`.** Descartes, con clave `(user_id, external_code)`.
+  - **`public.notifications`.** Avisos con copia propia del código, el título y los valores anterior y nuevo, sin llave foránea a `tenders`, para que sigan legibles cuando la licitación sale de la base. Un índice único evita duplicados por `(user_id, external_code, kind, old_value, new_value)`.
+- **Permisos de `authenticated`:** lee, crea y borra sus seguidas y descartes; en `follows` sólo puede actualizar `stage` y `note`. En `notifications` sólo lee y actualiza `read_at`: los avisos los crea el sistema.
+- **Límites:** el disparador `private.enforce_account_limits()` deja hasta 100 seguidas y 500 descartes por cuenta. Responde con `hint = 'account_limit'`, que la aplicación traduce a un 409.
+- **Avisos por cambios:** el disparador `tender_events_notify` (`private.notify_followers()`, `SECURITY DEFINER`) crea un aviso para cada cuenta que sigue la licitación cuando llega un evento de cierre ampliado o cambiado, de monto o de estado. No avisa los pasos a Cerrada o En evaluación, que son esperables, ni los eventos de adjudicación o revocación, que ya vienen como cambio de estado.
+- **Recordatorios de cierre:** `public.refresh_notifications(p_keep_days = 120)`, sólo para `service_role`, crea un aviso cuando faltan 48, 24 o 3 horas para el cierre. Sólo lo hace si la seguida es anterior a ese umbral y su etapa no es "enviada", y no lo repite. También borra los avisos de más de 120 días. Los dos ETL la llaman al final.
+- **Retención de seguidas:** `cleanup_old_tenders` y `cleanup_compras_agiles` se recrean con la misma firma y ya no borran licitaciones ni compras ágiles que alguna cuenta sigue. Esto fue autorizado el 23-dic-2026. La ventana pública de 7 días no cambia: la búsqueda y la portada siguen mostrando sólo esa semana, y la ficha de un código seguido ya resolvía los códigos fuera de la ventana.
+- **Revisión diaria:** `public.followed_codes_to_recheck(p_hours, p_limit)`, sólo para `service_role`, entrega las licitaciones seguidas que están cerradas sin resultado final y no se consultaron en las últimas `p_hours` horas. El ETL las pone primero en la cola, para que la adjudicación llegue como aviso.
+- **Importación:** `public.import_account_state(p_follows, p_dismissed)` (`SECURITY INVOKER`, para `authenticated`) suma lo guardado en el navegador al entrar por primera vez. Si un código ya está en la cuenta, gana lo de la cuenta. Respeta los límites y devuelve cuánto agregó y cuánto omitió.
+- **Eliminar la cuenta:** `public.delete_my_account()` (`SECURITY DEFINER`) borra sólo `auth.users` de quien llama. Las seguidas, descartes y avisos se van en cascada.
+- **Datos personales:** sólo el correo, en `auth.users`, que administra Supabase. Las tablas propias guardan el identificador de la cuenta, nunca el correo.
+- **Verificación real (23-dic-2026):** se ejecutó una prueba completa dentro de una transacción con rollback (`set local role`). Comprobó el aviso por evento (sin aviso al pasar a Cerrada), un recordatorio de 48 h, la revisión diaria y el borrado en cascada. Después quedaron 0 usuarios y 0 avisos. Luego, el flujo completo en el navegador contra esta base pasó 19 de 19 controles (ver [TEST_RESULTS.md](TEST_RESULTS.md)).
+- **Recuperación:**
+  1. Borrar el disparador `tender_events_notify` y las tablas `notifications`, `dismissals` y `follows`.
+  2. Borrar las funciones nuevas.
+  3. Recrear `cleanup_old_tenders` con el cuerpo de 0001 y `cleanup_compras_agiles` con el de 0007.
+
+  Las cuentas en `auth.users` pueden quedar o borrarse desde el panel de Supabase.
+
+### 202612230011 · Recordatorios de cierre cada 15 minutos con pg_cron
+
+- **Para qué:** hasta ahora `refresh_notifications` (0010) sólo se ejecutaba cuando terminaba un ETL. El cron de GitHub Actions corre con horas de atraso: el 22 y 23-dic-2026 hubo corridas separadas por 4 a 8 horas. Con ese atraso, el recordatorio de 3 horas podía no crearse nunca.
+- **Hace:**
+  - activa `pg_cron` (incluida en Supabase) en `pg_catalog`;
+  - programa `licitafoco-recordatorios`, que ejecuta `select public.refresh_notifications(120)` cada 15 minutos;
+  - programa `licitafoco-limpiar-historial-cron`, que todos los días a las 04:40 UTC borra el historial de `cron.job_run_details` de más de 7 días.
+
+  Los dos trabajos corren como `postgres`. `cron.schedule` con nombre actualiza el trabajo si ya existe, así que repetir la migración no lo duplica.
+- **Sin pg_cron:** si la extensión no está disponible, como en PGlite, la migración no hace nada. Los ETL siguen llamando a la función al terminar.
+- **Sin cambios:** ChileCompra, la detección de cambios y la ventana pública siguen igual; esta migración sólo ejecuta una función que ya existía.
+- **Verificación real (23-dic-2026):** `cron.job` muestra los dos trabajos activos. Una ejecución manual como `postgres` devolvió `{"purged": 0, "reminders": 0}`.
+- **Recuperación:**
+
+  ```sql
+  select cron.unschedule('licitafoco-recordatorios');
+  select cron.unschedule('licitafoco-limpiar-historial-cron');
+  ```
+
+  La extensión puede quedar instalada.
+
 ## Verificaciones útiles después de migrar
 
 ```sql
@@ -164,6 +211,12 @@ npm run test:db   # PGlite en memoria con las migraciones reales, 66 pruebas
 select version, name from supabase_migrations.schema_migrations order by version;
 -- anon no lee tablas (debe fallar con permiso denegado)
 set role anon; select count(*) from public.tenders; reset role;
+set role anon; select count(*) from public.follows; reset role;
+-- Trabajos de pg_cron y sus últimas ejecuciones
+select jobname, schedule, active from cron.job;
+select jobid, status, start_time, return_message from cron.job_run_details order by start_time desc limit 5;
+-- RLS activa en las tablas de cuentas (debe devolver 3 filas con true)
+select relname, relrowsecurity from pg_class where relname in ('follows','dismissals','notifications') and relnamespace = 'public'::regnamespace;
 -- Funciones SECURITY DEFINER sin search_path vacío (debe devolver 0 filas)
 select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname in ('public','private') and p.prosecdef

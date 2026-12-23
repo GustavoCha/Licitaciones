@@ -7,7 +7,16 @@ import { useEffect, useRef, type ReactNode } from "react";
  * Con JavaScript además se cierra al hacer clic o mover el foco afuera, con Esc, y al elegir un
  * enlace (Next conserva el elemento entre navegaciones, así que quedaría abierto).
  */
-export function Dropdown({ className, children }: { className?: string; children: ReactNode }) {
+export function Dropdown({
+  className,
+  children,
+  onToggle,
+}: {
+  className?: string;
+  children: ReactNode;
+  /** Se llama al abrir o cerrar, por cualquier vía (clic, teclado, Esc o clic afuera). */
+  onToggle?: (open: boolean) => void;
+}) {
   const ref = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
@@ -41,7 +50,7 @@ export function Dropdown({ className, children }: { className?: string; children
   }, []);
 
   return (
-    <details ref={ref} className={className}>
+    <details ref={ref} className={className} onToggle={onToggle ? (event) => onToggle(event.currentTarget.open) : undefined}>
       {children}
     </details>
   );

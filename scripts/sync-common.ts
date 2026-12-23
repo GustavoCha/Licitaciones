@@ -70,3 +70,20 @@ export async function requestRevalidation(secret: string | undefined): Promise<s
     return "error";
   }
 }
+
+/**
+ * Recordatorios de cierre para lo que la gente sigue y purga de avisos antiguos. Los avisos de
+ * cambios ya se crearon solos (disparador sobre tender_events); un error aquí no detiene la carga.
+ */
+export async function refreshNotifications(
+  client: SupabaseClient,
+  failures: Array<{ code: string; error: string }>,
+): Promise<{ reminders: number; purged: number } | null> {
+  const { data, error } = await client.rpc("refresh_notifications", { p_keep_days: 120 });
+  if (error) {
+    failures.push({ code: "notifications", error: safeError(error) });
+    return null;
+  }
+  const result = (data ?? {}) as { reminders?: number; purged?: number };
+  return { reminders: result.reminders ?? 0, purged: result.purged ?? 0 };
+}

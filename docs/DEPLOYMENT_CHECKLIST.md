@@ -6,7 +6,7 @@ El código de las Fases 0 y 1 se subió a `main` el 21-dic-2026. Ningún paso de
 
 | Componente | Versión | Nota |
 | --- | --- | --- |
-| Base de datos Supabase | **Nueva**: migraciones 0001–0009 aplicadas (0006 el 21-dic-2026 para el rediseño; 0007, 0008 y 0009 el 22-dic-2026 para Compra Ágil, la búsqueda más amplia y su rendimiento) | Ver [MIGRATIONS.md](MIGRATIONS.md). La web anterior no usa `search_facets`. Las RPC llamadas sin `p_mechanism`, sin `p_q_alt` y sin `p_source` responden como antes, así que 0006, 0007 y 0008 no la afectan. |
+| Base de datos Supabase | **Nueva**: migraciones 0001–0011 aplicadas (0006 el 21-dic-2026 para el rediseño; 0007, 0008 y 0009 el 22-dic-2026 para Compra Ágil, la búsqueda más amplia y su rendimiento; 0010 y 0011 el 23-dic-2026 para cuentas, avisos y sus recordatorios con pg_cron) | Ver [MIGRATIONS.md](MIGRATIONS.md). La web anterior no usa `search_facets`. Las RPC llamadas sin `p_mechanism`, sin `p_q_alt` y sin `p_source` responden como antes, así que 0006, 0007 y 0008 no la afectan. |
 | Rediseño y Compra Ágil | **Sólo local, sin commit** | Antes de cargar compras ágiles en producción hay que seguir la sección 7. |
 | GitHub Action "Data sync" | **Nueva** desde la primera ejecución posterior al push | El código anterior también funcionaba con el esquema nuevo: 285 actualizaciones a las 19:02 UTC. |
 | Vercel (web) | Según la integración Git de Vercel | Si Vercel despliega `main` automáticamente, producción ya corre el código nuevo. Si no, sigue el anterior: sus RPC responden 200, pero los filtros de categoría, comuna y organismo aparecen **vacíos** porque `get_filter_options` ya no entrega esas listas. |
@@ -178,6 +178,73 @@ Sobre la URL de producción:
    - [ ] `requestsToday` de ambas fuentes por debajo de 9.000;
    - [ ] `rate_limited` excepcional;
    - [ ] la cabecera sigue midiendo sólo las licitaciones.
+
+## 8. Cuentas y avisos
+
+Etapa 1 de [perfil-alertas-prediccion-2026-12-23.md](perfil-alertas-prediccion-2026-12-23.md). Sin los pasos pendientes de esta sección, la web funciona igual que antes: "Ingresar" ofrece sólo el enlace por correo, y ese correo llega sólo a miembros del equipo del proyecto en Supabase.
+
+**Ya hecho (23-dic-2026):**
+
+- [x] Migración 0010 aplicada y registrada.
+- [x] Migración 0011: `pg_cron` crea los recordatorios de cierre cada 15 minutos, aunque GitHub Actions se atrase.
+- [x] Supabase Auth → URL Configuration:
+  - **Site URL:** `https://licitaciones-gules-one.vercel.app`;
+  - **Redirect URLs:** la de producción con `/**`, `http://localhost:3000/**`, `http://127.0.0.1:3000/**` y `http://127.0.0.1:3100/**`.
+
+  Si la web cambia de dominio, hay que agregar el nuevo dominio con `/**`.
+- [x] No hacen falta variables nuevas en Vercel. Las rutas de cuenta usan `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, que ya están. Con `DEMO_MODE=true` las cuentas se apagan solas.
+
+**Pendiente: ingreso con Google.**
+
+1. [ ] En Google Cloud Console → APIs & Services:
+   - configurar la pantalla de consentimiento (externa, nombre "LicitaFoco", sólo los alcances `email`, `profile` y `openid`);
+   - crear un **OAuth client ID** de tipo *Web application*.
+2. [ ] En ese cliente, en *Authorized redirect URIs*, poner `https://<project-ref>.supabase.co/auth/v1/callback` (el `project-ref` está en Supabase → Project Settings). En *Authorized JavaScript origins* va la URL de producción.
+3. [ ] En Supabase → Authentication → Sign In / Providers → Google: activar el proveedor y pegar el *Client ID* y el *Client Secret*. El secreto no va ni a Vercel ni al repositorio.
+4. [ ] Verificar: en `/ingresar` aparece "Continuar con Google" (la lista de proveedores se renueva en 10 minutos). El ingreso vuelve a `/seguidas`.
+
+**Pendiente: correo con Resend (plan gratis: 100 correos al día y 3.000 al mes).**
+
+1. [ ] Crear la cuenta en Resend y **verificar un dominio propio** (por ejemplo `licitafoco.cl`), con los registros DNS que indica Resend. Un subdominio de `vercel.app` no se puede verificar.
+2. [ ] Crear una API key con permiso *Sending access*, limitada a ese dominio.
+3. [ ] En Supabase → Authentication → Emails → SMTP Settings, activar *Custom SMTP* con:
+
+   | Campo | Valor |
+   | --- | --- |
+   | Host | `smtp.resend.com` |
+   | Puerto | `465` |
+   | Usuario | `resend` |
+   | Contraseña | la API key |
+   | Remitente | `noreply@<dominio>`, con nombre "LicitaFoco" |
+
+4. [ ] Subir el límite en Authentication → Rate Limits → *Emails sent per hour* (por ejemplo a 30). Supabase deja 2 por hora mientras no haya SMTP propio.
+5. [ ] Plantillas en español, con el enlace por `token_hash`, que funciona aunque se abra en otro navegador. Se cambian en Authentication → Emails → Templates. Con SMTP activo, también se pueden cambiar por la API de administración.
+   - **Magic Link** y **Confirm signup**. Las dos usan el mismo enlace, porque la primera vez Supabase envía "Confirm signup":
+
+     ```html
+     <h2>Ingresa a LicitaFoco</h2>
+     <p>Usa este enlace para ingresar. Vence en una hora y sirve una sola vez.</p>
+     <p><a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=email">Ingresar a LicitaFoco</a></p>
+     <p>Si no lo pediste, ignora este correo.</p>
+     ```
+
+   - **Asuntos:** "Tu enlace para ingresar a LicitaFoco" y "Confirma tu correo en LicitaFoco".
+
+   `{{ .RedirectTo }}` es `https://<sitio>/auth/confirmar`: la aplicación lo envía al pedir el enlace.
+6. [ ] Verificar: pedir un enlace en `/ingresar` con una cuenta que no sea del equipo. El correo llega en español, y el enlace abre la sesión incluso en otro navegador.
+
+**Después del despliegue:**
+
+- [ ] `GET /api/cuenta` responde `enabled: true` y `Cache-Control: private, no-store`.
+- [ ] Ingresar, seguir una licitación y ver la estrella llena en otro equipo con la misma cuenta.
+- [ ] Tras el siguiente sync, `metadata->'notifications'` de `sync_runs` informa `reminders` y `purged`:
+
+  ```sql
+  select source, started_at, metadata->'notifications', metadata->'followedRecheck'
+  from public.sync_runs order by started_at desc limit 4;
+  ```
+
+- [ ] Reversión de la interfaz: Vercel *Instant Rollback*. Las tablas de cuentas pueden quedar, porque la web anterior no las usa. La reversión de la base está en [MIGRATIONS.md](MIGRATIONS.md#202612230010--cuentas-seguidas-en-la-cuenta-y-avisos).
 
 ## Reversión
 

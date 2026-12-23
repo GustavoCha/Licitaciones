@@ -44,6 +44,7 @@ import {
   acquireLock,
   chunks,
   lockHolder,
+  refreshNotifications,
   releaseLock,
   requestRevalidation,
   requestsTodayExcluding,
@@ -470,6 +471,7 @@ async function run(cli: Cli, env: Env, client: SupabaseClient) {
       p_retention_days: env.CA_RETENTION_DAYS,
     });
     if (cleanupError) failures.push({ code: "cleanup", error: safeError(cleanupError) });
+    const notifications = await refreshNotifications(client, failures);
 
     const remaining = Math.max(0, candidates.length - detailsDone);
     const status = cursorDone && failed === 0 && remaining === 0 ? "success" : "partial";
@@ -488,6 +490,7 @@ async function run(cli: Cli, env: Env, client: SupabaseClient) {
       checkpoint: { phase: "finished", pages: listing.pages, complete: listing.complete, detailsDone, remaining },
       metadata: {
         windows: planSummary,
+        notifications,
         snapshot: plan.snapshot ? (snapshotDone ? "done" : "pending") : "not_due",
         listingComplete: listing.complete,
         cursorAdvanced: cursorDone,

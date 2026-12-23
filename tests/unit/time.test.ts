@@ -81,6 +81,7 @@ describe("deadlines and money (F-4, F-5, F-10, L-2, L-7)", () => {
   });
 
   it("reports data age briefly", () => {
+    expect(formatAge("2026-12-21T14:59:50Z", now)).toBe("hace un momento");
     expect(formatAge("2026-12-21T14:35:00Z", now)).toBe("hace 25 min");
     expect(formatAge("2026-12-21T12:00:00Z", now)).toBe("hace 3 h");
     expect(formatAge(null, now)).toBeNull();

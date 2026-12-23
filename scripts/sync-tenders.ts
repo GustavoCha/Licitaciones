@@ -29,6 +29,7 @@ import {
   isSystemicError,
   needsEnrichment,
   nextRefreshForPartial,
+  withFollowedFirst,
   type EnrichmentState,
 } from "../src/lib/sync/policy";
 import { publicDateWindow, santiagoDateKey, shiftDateKey } from "../src/lib/time";
@@ -36,6 +37,7 @@ import {
   acquireLock,
   chunks,
   lockHolder,
+  refreshNotifications,
   releaseLock,
   requestRevalidation,
   requestsTodayExcluding,
@@ -96,6 +98,16 @@ async function selectEnrichmentBacklog(client: SupabaseClient): Promise<Existing
     result.push(...page);
     if (page.length < pageSize) return result;
   }
+}
+
+/** Códigos seguidos que conviene volver a pedir; un error aquí no detiene la sincronización. */
+async function selectFollowedRecheck(client: SupabaseClient, failures: Array<{ code: string; error: string }>): Promise<string[]> {
+  const { data, error } = await client.rpc("followed_codes_to_recheck", { p_hours: 24, p_limit: 100 });
+  if (error) {
+    failures.push({ code: "followed_recheck", error: safeError(error) });
+    return [];
+  }
+  return ((data ?? []) as unknown[]).filter((code): code is string => typeof code === "string");
 }
 
 async function updateRun(client: SupabaseClient, runId: string, values: Record<string, unknown>) {
@@ -367,7 +379,16 @@ async function run(cli: CliOptions, env: ReturnType<typeof assertSyncEnv>, clien
         needsEnrichment(existingMap.get(code), refreshBefore),
       ),
     );
-    const candidates = [...candidateSet].sort((a, b) => compareCandidates(a, b, existingMap));
+    // Seguidas cerradas sin estado final: un detalle al día hasta que se adjudiquen, queden
+    // desiertas o se revoquen, para avisar a quienes las siguen (docs/perfil-alertas-prediccion).
+    const followedRecheck = cli.resumeRunId ? [] : await selectFollowedRecheck(client, failures);
+    for (const item of await selectExisting(client, followedRecheck.filter((code) => !existingMap.has(code)))) {
+      existingMap.set(item.external_code, item);
+    }
+    const candidates = withFollowedFirst(
+      [...candidateSet].sort((a, b) => compareCandidates(a, b, existingMap)),
+      followedRecheck,
+    );
     // Detalles que la política anterior (refresco cada 12 h) habría pedido y ésta no.
     const legacyRefreshBefore = Date.now() - env.SYNC_FALLBACK_REFRESH_HOURS * 3_600_000;
     const detailsAvoided = recentExisting.filter(
@@ -492,6 +513,7 @@ async function run(cli: CliOptions, env: ReturnType<typeof assertSyncEnv>, clien
       p_retention_days: env.SYNC_RAW_RETENTION_DAYS,
     });
     if (rawCleanupError) failures.push({ code: "cleanup_raw", error: safeError(rawCleanupError) });
+    const notifications = await refreshNotifications(client, failures);
 
     const requestSummary = api.stats.summary();
     const otherRequests = await requestsTodayExcluding(client, runId);
@@ -514,6 +536,8 @@ async function run(cli: CliOptions, env: ReturnType<typeof assertSyncEnv>, clien
         rateLimited,
         abandoned,
         backlogCandidates: backlogCandidates.length,
+        followedRecheck: followedRecheck.length,
+        notifications,
         retentionDays: env.DATA_RETENTION_DAYS,
         refreshHours,
         activeListing,

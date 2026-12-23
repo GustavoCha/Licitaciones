@@ -1,6 +1,6 @@
 # Resultados de pruebas · Fases 0 y 1
 
-Fechas: 21 y 22-dic-2026. Todos los números de este documento salen de ejecuciones reales. Lo que no se ejecutó está en "No verificado".
+Fechas: 21 al 23-dic-2026. Todos los números de este documento salen de ejecuciones reales. Lo que no se ejecutó está en "No verificado".
 
 ## Entorno
 
@@ -16,11 +16,79 @@ Fechas: 21 y 22-dic-2026. Todos los números de este documento salen de ejecucio
   | Playwright | 1.66.1 |
   | PGlite | 0.6.4 |
   | supabase-js | 2.120.1 |
+  | @supabase/ssr | 0.12.7 |
   | Zod | 4.6.7 |
   | Tailwind | 4.3.5 |
 
 - Las pruebas de base de datos usan PGlite (PostgreSQL en memoria) con las migraciones reales del repositorio. No se usó Docker ni `supabase start`.
 - Supabase real: PostgreSQL 17.12 (us-east-1), al que se accede con el pooler de sesión.
+
+## Cuentas y avisos, etapa 1 (23-dic-2026)
+
+Puerta completa sobre el árbol local con cuentas, seguidas en la cuenta, avisos y recordatorios:
+
+| Paso | Comando | Resultado |
+| --- | --- | --- |
+| Lint | `npm run lint` | ✅ 0 errores y 0 warnings |
+| Tipos | `npm run typecheck` | ✅ sin errores |
+| Pruebas | `npm test` | ✅ **278/278** en 22 archivos: 196 unitarias y 82 de base de datos |
+| Build | `npm run build` | ✅ 30 rutas; `/avisos`, `/cuenta` y `/seguidas` estáticas, `/ingresar` dinámica |
+| E2E | Playwright con escritorio y móvil, modo demo, `next start` | ✅ **75 aprobadas, 2 omitidas, 1 fallo intermitente** (39 pruebas × 2 proyectos) |
+
+- **El fallo intermitente fue distinto en cada corrida completa.** En una fue `UX-1/UX-2` (el clic en el chip no navegó en 5 s); en otra fue `F-4/L-7` (`net::ERR_ABORTED` en el primer `goto`). Ninguno toca cuentas. Corridas solas, con `--repeat-each=5`, pasaron 20 de 20. Ocurren sólo con los workers en paralelo de la máquina local: con `--workers=2`, después del rediseño de `/ingresar`, pasaron **76 de 76** (más las 2 omitidas de siempre). El CI usa 1 worker y 2 reintentos.
+- **Después del panel de la campana y de la migración 0011:**
+  - `npm run test:db`: 82 de 82;
+  - Playwright con `--workers=2`: 76 de 76, más las 2 omitidas de siempre;
+  - panel revisado con capturas en escritorio y celular, y con avisos simulados: Esc lo cierra, y elegir un aviso abre su ficha en la vista rápida;
+  - en Supabase, `cron.job` muestra los dos trabajos activos.
+- **Pruebas nuevas:**
+  - **16 de base (`tests/db/accounts.test.ts`), con un `auth.uid()` simulado y `set local role authenticated`:**
+    - **Acceso por cuenta.** Cada cuenta ve y cambia sólo lo suyo, y `anon` no ve nada. No se puede crear una fila a nombre de otra cuenta. Los avisos sólo los crea el sistema, y de ellos sólo se puede marcar `read_at`. En las seguidas se pueden cambiar la etapa y la nota, pero no el código ni la cuenta. El límite es de 100 seguidas.
+    - **Avisos por cambios.** Una ampliación de plazo avisa sólo a quien sigue la licitación. Pasar a Cerrada no avisa. Una adjudicación deja un único aviso de estado.
+    - **Recordatorios de 48, 24 y 3 h.** Se crean una sola vez y respetan la fecha de la seguida y la etapa "enviada".
+    - **Revisión diaria y limpieza.** La lista de revisión diaria sale bien. La limpieza no borra licitaciones ni compras ágiles seguidas.
+    - **Importación y eliminación.** La importación suma lo nuevo, deja ganar a la cuenta y cuenta lo omitido. `delete_my_account` borra en cascada.
+  - **15 unitarias (`tests/unit/accounts.test.ts`):**
+    - textos de cada aviso;
+    - esquemas de las rutas;
+    - error de límite;
+    - `safeReturnPath` (rechaza rutas externas, `/auth` y `/api`);
+    - `requestOrigin` y `isSameOrigin`;
+    - `withFollowedFirst`;
+    - `applyAccountOps`, que reaplica los cambios hechos mientras carga la cuenta.
+  - **1 caso más en la prueba de tiempo:** "hace un momento" en vez de "hace 0 min".
+  - **4 E2E en modo demo (`tests/e2e/accounts.spec.ts`), con las cuentas apagadas:**
+    - `/api/cuenta` responde `{ enabled: false }` sin caché;
+    - el encabezado no ofrece ingresar ni avisos;
+    - Seguidas, Ingresar, Avisos y Cuenta explican que se guarda sólo en el navegador o que no está disponible;
+    - `/auth/google` redirige a `/ingresar?error=no-disponible`, el enlace por correo responde 503 y seguir en la cuenta responde 401.
+
+### Contra Supabase real
+
+- **Migración 0010 en una transacción con rollback, sobre la base de producción.** Usó una cuenta de prueba en `auth.users`. Un evento de adjudicación creó el aviso, y un paso a Cerrada no creó ninguno. `refresh_notifications` creó 1 recordatorio de 48 h. `followed_codes_to_recheck` respondió. `delete_my_account` borró la cuenta en cascada. Después del rollback quedaron 0 usuarios y 0 avisos.
+- **Flujo completo en el navegador: 19 de 19 controles.** Corrió con `next start` y `.env.local`, contra Supabase Auth y la base reales, con Chromium de escritorio y un Pixel 7. El enlace de ingreso se generó con la API de administración, sin enviar correo.
+
+  | # | Control | Resultado |
+  | --- | --- | --- |
+  | 1 | Sin sesión, la barra muestra "Ingresar" y Seguidas invita a ingresar | ✅ |
+  | 2 | Ingresar ofrece el enlace por correo y oculta Google, que está deshabilitado | ✅ |
+  | 3 | Al ingresar, importa lo del navegador: "Guardamos en tu cuenta 1 seguida y 1 descartada de este navegador." | ✅ |
+  | 4 | Las cookies de sesión son `httpOnly` y `SameSite=Lax`, y `document.cookie` no ve la sesión | ✅ |
+  | 5 | La descartada queda en la cuenta, y Seguidas dice que se guarda en la cuenta | ✅ |
+  | 6 | Cambiar la etapa y seguir desde la ficha se guardan en la cuenta | ✅ |
+  | 7 | Un aviso de adjudicación aparece con la campana en "1 sin leer", y abrir Avisos lo marca como leído | ✅ |
+  | 8 | En otro equipo (Pixel 7) aparecen las seguidas de la cuenta | ✅ |
+  | 9 | Cerrar sesión borra las seguidas de ese navegador y vuelve "Ingresar" | ✅ |
+  | 10 | Eliminar la cuenta borra el usuario y sus seguidas | ✅ |
+  | 11 | Sin errores en la consola | ✅ |
+
+  Después quedaron 0 cuentas, 0 seguidas, 0 descartes y 0 avisos en la base.
+
+  En la primera corrida falló "seguir desde la ficha se guarda en la cuenta". Un clic hecho mientras la cuenta cargaba se perdía al reflejar el estado del servidor. Se corrigió guardando esos cambios y aplicándolos después de cargar, lo que cubre `applyAccountOps`.
+- **Pruebas de humo de las rutas con `next start`:**
+  - `/api/cuenta` responde `{ enabled: true, providers: { google: false, email: true }, user: null }`;
+  - un enlace pedido desde otro origen responde 403, y un correo inválido 400;
+  - `/auth/google` responde 303 hacia `/auth/v1/authorize` con cookies `httpOnly`.
 
 ## Búsqueda con "or" y sinónimos: timeout corregido (22-dic-2026)
 
@@ -387,6 +455,8 @@ Con ellas se encontraron y corrigieron tres problemas:
 
 ## No verificado
 
+- **Ingreso con Google y envío real del enlace por correo.** Google sigue deshabilitado en Supabase hasta que se cree el cliente OAuth. Sin SMTP propio, el correo de Supabase sólo llega a miembros del equipo del proyecto, con un máximo de 2 por hora. El flujo se probó con enlaces generados por la API de administración. Pasos en [DEPLOYMENT_CHECKLIST.md](DEPLOYMENT_CHECKLIST.md#8-cuentas-y-avisos).
+- **Avisos con un evento real de ChileCompra.** Los avisos se probaron con eventos insertados en la transacción de prueba. El primero real llegará cuando cambie una licitación que alguien siga.
 - **Despliegue en Vercel y Action con el código nuevo.** No se desplegó: ver [DEPLOYMENT_CHECKLIST.md](DEPLOYMENT_CHECKLIST.md).
 - **CI en GitHub y Dependabot.** El código se subió a `main`; el resultado del CI se revisa en GitHub Actions y Dependabot abre sus PR el lunes siguiente.
 - **`/api/revalidate` con secreto real contra producción.** Localmente se probó el 404 sin secreto. La comparación con `timingSafeEqual` está revisada en el código, pero no tiene una prueba automática con secreto.

@@ -3,8 +3,10 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * Preferencias guardadas sólo en este navegador (G-1, G-2, G-3): sin cuentas, sin cookies de
- * seguimiento y sin enviar nada al servidor salvo los códigos que se consultan en /seguidas.
+ * Preferencias guardadas en este navegador (G-1, G-2, G-3), sin cookies de seguimiento. Sin
+ * sesión, nada sale del navegador salvo los códigos que se consultan en /seguidas. Con sesión,
+ * seguidas, etapas, notas y descartes reflejan la cuenta y cada cambio se envía a ella
+ * (`setRemoteSink`); las búsquedas recientes y la última visita siguen siendo sólo locales.
  */
 
 type Listener = () => void;
@@ -125,15 +127,66 @@ const notesStore = createJsonStore(
   EMPTY_NOTES,
 );
 
+/**
+ * Con sesión, cada cambio local se envía también a la cuenta. El destino lo fija el cliente de
+ * cuenta (`account-client`); sin sesión no hay destino y todo queda sólo en este navegador.
+ */
+export type RemoteSink = {
+  follow(code: string, following: boolean): void;
+  update(code: string, change: { stage?: Stage; note?: string }): void;
+  discard(code: string, discarded: boolean): void;
+  clearDiscarded(): void;
+};
+let remote: RemoteSink | null = null;
+
+export function setRemoteSink(sink: RemoteSink | null) {
+  remote = sink;
+}
+
+export type LocalAccountData = {
+  follows: Array<{ code: string; stage: Stage; note: string | null }>;
+  dismissed: string[];
+};
+
+/** Lo guardado en este navegador, en el orden en que se siguió (más reciente primero). */
+export function readLocalAccountData(): LocalAccountData {
+  const stages = stagesStore.read();
+  const notes = notesStore.read();
+  return {
+    follows: followedStore.read().map((code) => ({ code, stage: stages[code] ?? "revisar", note: notes[code] ?? null })),
+    dismissed: discardedStore.read(),
+  };
+}
+
+/** Reemplaza lo local por el estado de la cuenta (sin reenviarlo a la cuenta). */
+export function replaceLocalAccountData(data: LocalAccountData) {
+  const follows = data.follows.filter((item) => CODE.test(item.code)).slice(0, FOLLOW_LIMIT);
+  followedStore.write(follows.map((item) => item.code));
+  stagesStore.write(
+    Object.fromEntries(follows.filter((item) => item.stage !== "revisar").map((item) => [item.code, item.stage])),
+  );
+  notesStore.write(
+    Object.fromEntries(follows.filter((item) => item.note).map((item) => [item.code, item.note!.slice(0, NOTE_LIMIT)])),
+  );
+  discardedStore.write(data.dismissed.filter((code) => CODE.test(code)).slice(0, DISCARD_LIMIT));
+}
+
+/** Al cerrar sesión: lo de la cuenta no queda en este navegador. */
+export function clearLocalAccountData() {
+  replaceLocalAccountData({ follows: [], dismissed: [] });
+}
+
 export function useStages(): CodeMap<Stage> {
   return useSyncExternalStore(stagesStore.subscribe, stagesStore.read, stagesStore.getServerSnapshot);
 }
 
 export function setStage(code: string, stage: Stage) {
   const current = { ...stagesStore.read() };
+  if ((current[code] ?? "revisar") === stage) return;
   if (stage === "revisar") delete current[code];
   else current[code] = stage;
   stagesStore.write(current);
+  remote?.update(code, { stage });
 }
 
 export function useNotes(): CodeMap<string> {
@@ -143,9 +196,11 @@ export function useNotes(): CodeMap<string> {
 export function setNote(code: string, text: string) {
   const current = { ...notesStore.read() };
   const clean = text.slice(0, NOTE_LIMIT);
+  if ((current[code] ?? "") === (clean.trim() ? clean : "")) return;
   if (clean.trim()) current[code] = clean;
   else delete current[code];
   notesStore.write(current);
+  remote?.update(code, { note: clean.trim() ? clean : "" });
 }
 
 function forgetWork(code: string) {
@@ -173,10 +228,12 @@ export function toggleFollowed(code: string): boolean {
   if (current.includes(code)) {
     followedStore.write(current.filter((item) => item !== code));
     forgetWork(code);
+    remote?.follow(code, false);
     return true;
   }
   if (current.length >= FOLLOW_LIMIT) return false;
   followedStore.write([code, ...current]);
+  remote?.follow(code, true);
   return true;
 }
 
@@ -186,11 +243,14 @@ export function useDiscarded(): string[] {
 
 export function toggleDiscarded(code: string) {
   const current = discardedStore.read();
-  discardedStore.write(current.includes(code) ? current.filter((item) => item !== code) : [code, ...current].slice(0, DISCARD_LIMIT));
+  const discarded = !current.includes(code);
+  discardedStore.write(discarded ? [code, ...current].slice(0, DISCARD_LIMIT) : current.filter((item) => item !== code));
+  remote?.discard(code, discarded);
 }
 
 export function clearDiscarded() {
   discardedStore.write(EMPTY_CODES);
+  remote?.clearDiscarded();
 }
 
 export function useRecentSearches(): SavedSearch[] {

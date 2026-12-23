@@ -248,6 +248,7 @@ export function formatAge(value: string | null, now = new Date()): string | null
   const date = parse(value);
   if (!date) return null;
   const minutes = Math.max(0, Math.round((now.getTime() - date.getTime()) / 60_000));
+  if (minutes < 1) return "hace un momento";
   if (minutes < 60) return `hace ${minutes} min`;
   const hours = Math.round(minutes / 60);
   if (hours < 48) return `hace ${hours} h`;
